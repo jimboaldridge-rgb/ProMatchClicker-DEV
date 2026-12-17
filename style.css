@@ -1,0 +1,508 @@
+:root {
+    color-scheme: dark;
+
+    --background: #101820;
+    --panel: #1c2833;
+    --text: #ffffff;
+    --muted: #aab7c4;
+    --carp: #218c4e;
+    --silver: #286eb5;
+    --border: #344454;
+    --green: #4ade80;
+    --orange: #f59e0b;
+    --red: #ef4444;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    padding: 8px;
+    padding-top: max(8px, env(safe-area-inset-top));
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
+    padding-left: max(8px, env(safe-area-inset-left));
+    padding-right: max(8px, env(safe-area-inset-right));
+
+    background: var(--background);
+    color: var(--text);
+
+    font-family: -apple-system, BlinkMacSystemFont, Arial, sans-serif;
+
+    -webkit-tap-highlight-color: transparent;
+}
+
+main {
+    max-width: 500px;
+    margin: auto;
+}
+
+section {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 10px;
+    margin-bottom: 8px;
+    text-align: center;
+}
+
+h2 {
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    color: var(--muted);
+    margin: 0 0 6px;
+}
+
+/* MATCH HEADER */
+
+.match-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    gap: 4px;
+}
+
+.environment-readings {
+    text-align: left;
+    font-size: 11px;
+    font-weight: bold;
+    line-height: 1.9;
+    white-space: nowrap;
+}
+
+#pressure-reading {
+    color: #ffd166;
+}
+
+#air-reading {
+    color: #fb923c;
+}
+
+#water-reading {
+    color: #60a5fa;
+}
+
+.countdown-container {
+    min-width: 0;
+    text-align: center;
+}
+
+.countdown-container h2 {
+    font-size: 10px;
+    letter-spacing: 1px;
+    margin-bottom: 4px;
+}
+
+#timer {
+    font-size: clamp(27px, 8.5vw, 42px);
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    color: var(--green);
+    line-height: 1.2;
+    white-space: nowrap;
+}
+
+#wind-reading {
+    font-size: 12px;
+    color: var(--muted);
+    margin-top: 4px;
+}
+
+.header-controls {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+}
+
+#settings-button {
+    background: transparent;
+    font-size: 25px;
+    padding: 0;
+    width: 40px;
+    min-height: 36px;
+}
+
+#connection-indicator,
+#lock-indicator {
+    font-size: 14px;
+    width: 40px;
+    text-align: center;
+    color: var(--muted);
+}
+
+/* BUTTONS */
+
+button {
+    border: none;
+    border-radius: 9px;
+    color: white;
+    background: #405467;
+    font-size: 15px;
+    font-weight: bold;
+    padding: 10px;
+    min-height: 44px;
+    cursor: pointer;
+    touch-action: manipulation;
+}
+
+button:active:not(:disabled) {
+    opacity: 0.75;
+    transform: scale(0.98);
+}
+
+button:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+
+#start-match {
+    width: 100%;
+    margin-top: 10px;
+    background: var(--carp);
+}
+
+#start-match:disabled {
+    background: #263c30;
+    color: var(--green);
+    opacity: 1;
+}
+
+/* TOTAL MATCH WEIGHT */
+
+#total-weight {
+    padding: 12px 8px;
+}
+
+#combined-weight {
+    font-size: clamp(32px, 10vw, 48px);
+    font-weight: 800;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+}
+
+#total-fish {
+    font-size: 15px;
+    color: var(--muted);
+    margin-top: 4px;
+}
+
+/* SIDE-BY-SIDE FISH PANELS */
+
+.fish-panels {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
+}
+
+.fish-panels section {
+    min-width: 0;
+    padding: 10px 8px;
+}
+
+#carp-section {
+    border-top: 4px solid var(--carp);
+}
+
+#silver-section {
+    border-top: 4px solid var(--silver);
+}
+
+#carp-section h2 {
+    color: var(--green);
+}
+
+#silver-section h2 {
+    color: #60a5fa;
+}
+
+#carp-count,
+#silver-count {
+    font-size: 48px;
+    font-weight: 800;
+    line-height: 1.1;
+    margin: 5px 0 10px;
+    font-variant-numeric: tabular-nums;
+}
+
+#add-carp,
+#add-silver {
+    width: 100%;
+    min-height: 76px;
+    font-size: 36px;
+    font-weight: 800;
+    border-radius: 10px;
+}
+
+#add-carp {
+    background: var(--carp);
+}
+
+#add-silver {
+    background: var(--silver);
+}
+
+/* KEEPNETS */
+
+.net-button {
+    width: 100%;
+    margin-top: 8px;
+    min-height: 44px;
+    font-size: 15px;
+    background: #304252;
+}
+
+/* FISH WEIGHT INPUT */
+
+label {
+    display: block;
+    font-size: 11px;
+    color: var(--muted);
+    margin-top: 10px;
+}
+
+input {
+    width: 100%;
+    max-width: 120px;
+    min-height: 40px;
+    padding: 6px;
+    margin-top: 5px;
+
+    border: 1px solid var(--border);
+    border-radius: 8px;
+
+    background: var(--background);
+    color: white;
+
+    text-align: center;
+    font-size: 20px;
+}
+
+.category-weight-label {
+    font-size: 10px;
+    color: var(--muted);
+    margin: 12px 0 4px;
+}
+
+#carp-weight,
+#silver-weight {
+    font-size: clamp(16px, 5.2vw, 23px);
+    font-weight: 800;
+    white-space: nowrap;
+}
+
+#undo-carp,
+#undo-silver {
+    width: 100%;
+    min-height: 44px;
+    margin-top: 10px;
+    font-size: 13px;
+    background: #344454;
+}
+
+/* LOST FISH AND MISSED BITES */
+
+.event-panels {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.event-panels button {
+    min-height: 52px;
+    font-size: 12px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 4px;
+}
+
+.event-panels span {
+    font-size: 22px;
+    font-weight: 800;
+}
+
+#lost-fish-button {
+    background: #923b3b;
+}
+
+#missed-bite-button {
+    background: #926018;
+}
+
+/* HOOKBAIT */
+
+#hookbait-section {
+    padding: 8px;
+}
+
+#hookbait-button {
+    width: 100%;
+    background: #405467;
+    font-size: 16px;
+}
+
+/* MATCH STATISTICS */
+
+.statistics-grid {
+    display: grid;
+    grid-template-columns: 1.3fr 1fr 1fr;
+    align-items: center;
+    gap: 10px 4px;
+    font-size: 12px;
+    margin-top: 12px;
+}
+
+.statistics-grid > span:nth-child(3n + 1) {
+    text-align: left;
+    color: var(--muted);
+}
+
+#carp-last,
+#carp-interval,
+#silver-last,
+#silver-interval {
+    font-weight: bold;
+    font-variant-numeric: tabular-nums;
+}
+
+.projection-panel {
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+}
+
+#projected-weight {
+    font-size: 28px;
+    font-weight: 800;
+    color: var(--green);
+}
+
+/* MATCH CONTROLS */
+
+#match-controls {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+}
+
+#match-controls button {
+    width: 100%;
+    min-height: 44px;
+}
+
+#end-match {
+    background: #b83232;
+}
+
+#export-match {
+    background: #405467;
+}
+
+#export-all-matches {
+    grid-column: 1 / -1;
+    background: #405467;
+}
+
+#export-match:disabled,
+#export-all-matches:disabled {
+    background: #344454;
+    color: var(--muted);
+    opacity: 0.45;
+}
+/* FOOTER */
+
+footer {
+    text-align: center;
+    font-size: 11px;
+    color: var(--muted);
+    max-width: 500px;
+    margin: auto;
+}
+/* Hide Start Match button during an active match */
+
+#start-match:disabled {
+    display: none;
+}
+footer p {
+    margin: 4px;
+}
+/* NEXT FISH WEIGHT CONTROLS */
+
+.next-weight-label {
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--muted);
+    letter-spacing: 0.5px;
+    margin: 12px 0 6px;
+}
+
+.weight-adjuster {
+    display: grid;
+    grid-template-columns: 36px minmax(0, 1fr) 36px;
+    align-items: center;
+    gap: 4px;
+}
+
+.weight-minus,
+.weight-plus {
+    width: 100%;
+    min-height: 44px;
+    padding: 0;
+    font-size: 25px;
+    font-weight: 800;
+    background: #405467;
+}
+
+.next-fish-weight {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 44px;
+    background: var(--background);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-size: clamp(11px, 3.5vw, 16px);
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+#carp-section .weight-plus {
+    background: var(--carp);
+}
+
+#silver-section .weight-plus {
+    background: var(--silver);
+}
+/* TEMPORARY FISH WEIGHT INDICATOR */
+
+.next-fish-weight.temporary-weight {
+    color: var(--orange);
+    border-color: var(--orange);
+}
+
+/* Prevent text selection during long-press */
+
+.next-fish-weight {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    touch-action: manipulation;
+    cursor: pointer;
+}
+/* AVERAGE WEIGHT LOCK CONFIRMATION */
+
+.next-fish-weight.weight-locked:not(.temporary-weight) {
+    color: var(--green);
+    border-color: var(--green);
+}
+
+.next-fish-weight.weight-locked:not(.temporary-weight)::before {
+    content: "🔒";
+    font-size: 11px;
+    margin-right: 3px;
+}
