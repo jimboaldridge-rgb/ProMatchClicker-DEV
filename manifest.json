@@ -1,0 +1,22 @@
+{
+  "id": "./",
+  "name": "ProMatchClicker DEV",
+  "short_name": "PMC DEV",
+  "description": "Offline match fishing clicker, weight tracker and performance analysis app.",
+  "version": "0.2.4.1",
+  "lang": "en-GB",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#101820",
+  "theme_color": "#101820",
+  "icons": [
+    {
+      "src": "dev-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
