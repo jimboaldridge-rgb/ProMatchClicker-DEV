@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+
+    <meta name="theme-color" content="#101820">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style"
+          content="black-translucent">
+
+    <title>ProMatchClicker DEV</title>
+
+    <link rel="apple-touch-icon" href="dev-icon.svg">
+    <link rel="icon" type="image/svg+xml" href="dev-icon.svg">
+    <link rel="manifest" href="manifest.json">
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+<div style="background:#f59e0b;color:#101820;text-align:center;font-weight:bold;padding:8px">DEV — TEST MATCHES ONLY</div>
+
+    <main>
+
+        <!-- MATCH HEADER -->
+
+        <section id="match-timer">
+
+            <div class="match-header">
+
+                <div class="environment-readings">
+                    <div id="pressure-reading">P -- hPa</div>
+                    <div id="air-reading">A -- °C</div>
+                    <div id="water-reading">W -- °C</div>
+                </div>
+
+                <div class="countdown-container">
+                    <h2>TIME REMAINING</h2>
+                    <div id="timer">05:00:00</div>
+                    <div id="wind-reading">Wind --</div>
+                </div>
+
+                <div class="header-controls">
+                    <button id="settings-button"
+                            aria-label="Settings"
+                            disabled>⚙</button>
+
+                    <div id="connection-indicator">--</div>
+                    <div id="lock-indicator">🔒</div>
+                </div>
+
+            </div>
+
+            <button id="start-match">Start Match</button>
+
+        </section>
+
+        <!-- COMBINED WEIGHT -->
+
+        <section id="total-weight">
+            <h2>TOTAL ESTIMATED WEIGHT</h2>
+            <div id="combined-weight">0 lb 0 oz</div>
+            <div id="total-fish">0 Fish</div>
+        </section>
+
+        <!-- FISH COUNTERS -->
+
+        <div class="fish-panels">
+
+            <!-- CARP PANEL -->
+
+            <section id="carp-section">
+
+                <h2>CARP / F1s</h2>
+
+                <div id="carp-count">0</div>
+
+                <button id="add-carp">+1</button>
+
+                <button id="carp-net"
+                        class="net-button"
+                        disabled>
+                    NET --
+                </button>
+
+               <div class="next-weight-label">NEXT FISH WEIGHT</div>
+
+<div class="weight-adjuster">
+
+    <button id="carp-weight-minus"
+            class="weight-minus"
+            aria-label="Decrease carp weight">−</button>
+
+    <div id="carp-average"
+         class="next-fish-weight">2 lb 0 oz</div>
+
+    <button id="carp-weight-plus"
+            class="weight-plus"
+            aria-label="Increase carp weight">+</button>
+
+</div>
+
+                <p class="category-weight-label">
+                    TOTAL WEIGHT
+                </p>
+
+                <div id="carp-weight">0 lb 0 oz</div>
+
+                <button id="undo-carp">Undo</button>
+
+            </section>
+
+            <!-- SILVERFISH PANEL -->
+
+            <section id="silver-section">
+
+                <h2>SILVERFISH</h2>
+
+                <div id="silver-count">0</div>
+
+                <button id="add-silver">+1</button>
+
+                <button id="silver-net"
+                        class="net-button"
+                        disabled>
+                    NET --
+                </button>
+
+               <div class="next-weight-label">NEXT FISH WEIGHT</div>
+
+<div class="weight-adjuster">
+
+    <button id="silver-weight-minus"
+            class="weight-minus"
+            aria-label="Decrease silverfish weight">−</button>
+
+    <div id="silver-average"
+         class="next-fish-weight">0 lb 2 oz</div>
+
+    <button id="silver-weight-plus"
+            class="weight-plus"
+            aria-label="Increase silverfish weight">+</button>
+
+</div>
+
+                <p class="category-weight-label">
+                    TOTAL WEIGHT
+                </p>
+
+                <div id="silver-weight">0 lb 0 oz</div>
+
+                <button id="undo-silver">Undo</button>
+
+            </section>
+
+        </div>
+
+        <!-- ADDITIONAL EVENTS -->
+
+        <div class="event-panels">
+
+            <button id="lost-fish-button" disabled>
+                LOST FISH
+                <span id="lost-fish-count">0</span>
+            </button>
+
+            <button id="missed-bite-button" disabled>
+                MISSED BITE
+                <span id="missed-bite-count">0</span>
+            </button>
+
+        </div>
+
+        <!-- HOOKBAIT -->
+
+        <section id="hookbait-section">
+
+            <h2>CURRENT HOOKBAIT</h2>
+
+            <button id="hookbait-button" disabled>
+                Not Selected
+            </button>
+
+        </section>
+
+        <!-- MATCH STATISTICS -->
+
+        <section id="match-statistics">
+
+            <h2>MATCH STATISTICS</h2>
+
+            <div class="statistics-grid">
+
+                <div></div>
+                <strong>Carp / F1s</strong>
+                <strong>Silvers</strong>
+
+                <span>Since last fish</span>
+                <span id="carp-last">--:--</span>
+                <span id="silver-last">--:--</span>
+
+                <span>Average interval</span>
+                <span id="carp-interval">--:--</span>
+                <span id="silver-interval">--:--</span>
+
+            </div>
+
+            <div class="projection-panel">
+                <h2>PROJECTED FINAL WEIGHT</h2>
+                <div id="projected-weight">-- lb -- oz</div>
+            </div>
+
+        </section>
+
+        <!-- MATCH CONTROLS -->
+
+        <section id="match-controls">
+
+            <button id="end-match">End Match</button>
+            <button id="export-match">Export CSV</button>
+            <button id="export-all-matches">Export All Matches</button>
+        </section>
+
+    </main>
+
+    <footer>
+<p id="database-status">Database: Initialising...</p>
+        <p>ProMatchClicker DEV v0.2.4.1</p>
+        <p id="app-status">Initial setup</p>
+    </footer>
+
+    <script src="database.js"></script>
+<script src="app.js"></script>
+
+</body>
+</html>
