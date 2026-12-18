@@ -24,6 +24,8 @@ let wakeLock = null;
 let storageBusy = false;
 let archivePending = false;
 let localSaveFailed = false;
+let startupRecoveryPending = true;
+let loadFailed = false;
 
 function setStorageBusy(value) {
     storageBusy = value;
@@ -71,11 +73,15 @@ function loadState() {
         }
 
     } catch (error) {
-        alert("Unable to load saved match data.");
+        state = newMatch();
+        loadFailed = true;
+        alert("Unable to load saved match data. Existing storage will not be overwritten.");
     }
 }
 
-function saveState() {
+function saveState(notify = true) {
+    if (loadFailed) return false;
+    const wasFailed = localSaveFailed;
     try {
         localStorage.setItem(
             STORAGE_KEY,
@@ -85,9 +91,42 @@ function saveState() {
         return true;
     } catch (error) {
         localSaveFailed = true;
-        alert("Warning: Match data could not be saved locally. Keep the app open and retry.");
+        if (notify && !wasFailed) alert("Warning: Match data could not be saved locally. Keep the app open and retry.");
         return false;
     }
+}
+
+function retryLocalSave() {
+    if (localSaveFailed && !storageBusy && !loadFailed && !startupRecoveryPending) {
+        saveState(false);
+        updateDisplay();
+    }
+}
+
+async function recoverStartup() {
+    if (!fishingDB) await openFishingDB();
+    if (matchActive()) {
+        const id = new Date(state.startTime).toISOString();
+        const archived = (await getAllMatchesFromDB()).find(m => m.matchId === id && m.endTime !== null && Number.isFinite(m.endTime));
+        if (archived) {
+            const {matchId, archivedAt, dataVersion, ...restored} = archived;
+            state = {...newMatch(), ...restored};
+            saveState(false);
+        }
+    }
+    startupRecoveryPending = false;
+    await ensureArchived();
+}
+
+function installStorageControls() {
+    const panel = document.createElement("section");
+    panel.id = "storage-warning";
+    panel.hidden = true;
+    panel.style.cssText = "position:sticky;top:0;z-index:20;background:#713f12;color:white;padding:10px;border:2px solid #f59e0b;border-radius:8px";
+    panel.innerHTML = '<p id="storage-warning-text" role="alert"></p><button id="retry-local-save" style="min-height:44px;width:100%">Retry local save</button><button id="emergency-export" style="min-height:44px;width:100%">Emergency CSV export</button>';
+    document.querySelector("main").prepend(panel);
+    $("retry-local-save").addEventListener("click", retryLocalSave);
+    $("emergency-export").addEventListener("click", () => exportCSV(true));
 }
 
 function formatWeight(weight) {
@@ -214,24 +253,33 @@ const silverWeight = totalWeight(state.silver);
     $("start-match").textContent =
         matchActive() ? "Match Running" : "Start Match";
 
-    $("start-match").disabled = matchActive() || storageBusy;
+    $("start-match").disabled = matchActive() || storageBusy || loadFailed || startupRecoveryPending;
 
-    $("add-carp").disabled = !matchActive();
-    $("add-silver").disabled = !matchActive();
+    $("add-carp").disabled = !matchActive() || storageBusy || loadFailed || startupRecoveryPending;
+    $("add-silver").disabled = !matchActive() || storageBusy || loadFailed || startupRecoveryPending;
 
     $("undo-carp").disabled =
-        !matchActive() || carpCount === 0;
+        !matchActive() || storageBusy || loadFailed || startupRecoveryPending || carpCount === 0;
 
     $("undo-silver").disabled =
-        !matchActive() || silverCount === 0;
+        !matchActive() || storageBusy || loadFailed || startupRecoveryPending || silverCount === 0;
 
-    $("end-match").disabled = !matchActive() || storageBusy;
+    $("end-match").disabled = !matchActive() || storageBusy || loadFailed || startupRecoveryPending;
 $("export-match").disabled =
     state.endTime === null || storageBusy;
 
 $("export-all-matches").disabled =
     matchActive() || storageBusy;
-    if (storageBusy) {
+    const warning = $("storage-warning");
+    if (warning) {
+        warning.hidden = !(localSaveFailed || loadFailed || startupRecoveryPending && !storageBusy);
+        $("storage-warning-text").textContent = loadFailed ? "Saved data could not be read. Do not clear storage." : startupRecoveryPending ? "History recovery failed. Reopen the app to retry." : "Unsaved match data — keep app open. Automatic retry every 5 seconds.";
+        $("retry-local-save").disabled = storageBusy || loadFailed || startupRecoveryPending;
+        $("emergency-export").disabled = storageBusy || state.startTime === null || !localSaveFailed;
+    }
+    if (loadFailed || startupRecoveryPending && !storageBusy) {
+        $("app-status").textContent = "Storage recovery required";
+    } else if (storageBusy) {
         $("app-status").textContent = "Saving / checking match history…";
     } else if (localSaveFailed) {
         $("app-status").textContent = "Warning — local save failed; keep app open";
@@ -307,7 +355,7 @@ async function releaseWakeLock() {
 }
 
 async function startMatch() {
-    if (matchActive() || storageBusy) return;
+    if (matchActive() || storageBusy || loadFailed || startupRecoveryPending) return;
     setStorageBusy(true);
     try {
         if (state.endTime !== null) {
@@ -334,7 +382,7 @@ async function startMatch() {
 }
 
 function addCatch(category) {
-    if (!matchActive()) return;
+    if (!matchActive() || storageBusy || loadFailed || startupRecoveryPending) return;
 
     const averageKey = category + "Average";
     const nextWeightKey = category + "NextWeight";
@@ -356,7 +404,7 @@ function addCatch(category) {
 }
 
 function undoCatch(category) {
-    if (!matchActive()) return;
+    if (!matchActive() || storageBusy || loadFailed || startupRecoveryPending) return;
 
     state[category].pop();
 
@@ -365,7 +413,7 @@ function undoCatch(category) {
 }
 
 async function endMatch() {
-    if (!matchActive() || storageBusy) return;
+    if (!matchActive() || storageBusy || loadFailed || startupRecoveryPending) return;
     if (!confirm("Are you sure you want to end the match?")) return;
     setStorageBusy(true);
     state.endTime = Date.now();
@@ -382,8 +430,9 @@ async function endMatch() {
     }
 }
 
-function exportCSV() {
-    if (storageBusy || matchActive()) return;
+function exportCSV(emergency = false) {
+    emergency = emergency === true;
+    if (storageBusy || (matchActive() && !(emergency && localSaveFailed))) return;
     if (state.startTime === null) {
         alert("No match data to export.");
         return;
@@ -442,7 +491,7 @@ function exportCSV() {
     link.href = url;
 
     link.download =
-        "ProMatchClicker_" +
+        (emergency ? "ProMatchClicker_DEV_Emergency_" : "ProMatchClicker_DEV_") +
         new Date(state.startTime)
             .toISOString()
             .replace(/[:.]/g, "-") +
@@ -556,7 +605,7 @@ async function exportAllMatches() {
         link.href = url;
 
         link.download =
-            "ProMatchClicker_All_Matches_" +
+            "ProMatchClicker_DEV_All_Matches_" +
             new Date().toISOString().replace(/[:.]/g, "-") +
             ".csv";
 
@@ -576,7 +625,7 @@ async function exportAllMatches() {
     }
 }
 function adjustWeight(category, direction) {
-    if (storageBusy) return;
+    if (storageBusy || loadFailed || startupRecoveryPending) return;
     const averageKey = category + "Average";
     const nextWeightKey = category + "NextWeight";
 
@@ -602,7 +651,7 @@ function adjustWeight(category, direction) {
     updateDisplay();
 }
 function lockAverageWeight(category) {
-    if (storageBusy) return;
+    if (storageBusy || loadFailed || startupRecoveryPending) return;
     const averageKey = category + "Average";
     const nextWeightKey = category + "NextWeight";
 
@@ -764,10 +813,11 @@ function showResumeMatch() {
         });
 }
 loadState();
+installStorageControls();
 
 archivePending = state.startTime !== null && state.endTime !== null;
 setStorageBusy(true);
-ensureArchived()
+recoverStartup()
     .then(() => updateDatabaseStatus())
     .catch(error => {
         console.error("Database recovery failed:", error);
@@ -777,7 +827,11 @@ ensureArchived()
             indicator.style.color = "#ef4444";
         }
     })
-    .finally(() => setStorageBusy(false));
+    .finally(() => {
+        setStorageBusy(false);
+        if (matchActive() && !startupRecoveryPending && !loadFailed) showResumeMatch();
+        else requestWakeLock();
+    });
 $("start-match").addEventListener("click", startMatch);
 
 $("add-carp").addEventListener("click", () => {
@@ -826,12 +880,7 @@ document.addEventListener("visibilitychange", () => {
 
 updateDisplay();
 
-if (matchActive()) {
-    showResumeMatch();
-} else {
-    requestWakeLock();
-}
-
+setInterval(retryLocalSave, 5000);
 setInterval(updateDisplay, 1000);
 // Automatically retry the screen wake lock
 setInterval(() => {
