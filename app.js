@@ -44,8 +44,9 @@ function renderPreferences(){
 }
 function applyPreferences(next){
     if(storageBusy||loadFailed||startupRecoveryPending||!validPreferences(next))return false;
-    const previous=preferences;preferences=next;
-    if(!saveState()){preferences=previous;renderPreferences();return false;}
+    const previous=preferences,ctx=wxContext(),previousWeather=ctx?.weather;preferences=next;
+    if(previous.manualPressure&&!next.manualPressure&&previousWeather){const m=wxManual(previousWeather);if(m.pressure!=null)ctx.weather={...previousWeather,manual:[...previousWeather.manual,{...m,at:Date.now(),pressure:null,pressureAt:null}]};}
+    if(!saveState()){preferences=previous;if(ctx&&previousWeather)ctx.weather=previousWeather;renderPreferences();return false;}
     
     renderPreferences();wxRender();return true;
 }
@@ -1063,7 +1064,7 @@ function exportCSV(emergency = false) {
         const caught=event.type==="Catch";
         rows.push([...common,caught?++catchNumber:"",caught?new Date(event.time).toISOString():"",event.category??"",caught?event.weightOz/16:"",Math.floor((event.time-state.startTime)/1000),...matchSetupCSV(state),event.type,...indicationCSV(state,event,index+1),...baitCSV(state,event),...wxEventCSV(event)].join(","));
     });
-    if(!events.length)rows.push([...common,"","","","","",...matchSetupCSV(state),"Match_Summary",...indicationCSV(state),...baitCSV(state),...wxEventCSV(null)].join(","));
+    if(!events.length)rows.push([...common,"","","","","",...matchSetupCSV(state),"Match_Summary",...indicationCSV(state),...baitCSV(state),...wxEventCSV(null,state)].join(","));
 
     const blob = new Blob(
         [rows.join("\r\n")],
@@ -1134,7 +1135,7 @@ async function exportAllMatches() {
             const totalFish=match.carp.length+match.silver.length;
             const totalOz=[...match.carp,...match.silver].reduce((total,fish)=>total+fish.weightOz,0);
             const common=[match.matchId,new Date(match.startTime).toISOString(),new Date(match.endTime).toISOString(),Math.floor((match.endTime-match.startTime)/1000)];
-            rows.push([...common,"","","","","","",totalFish,totalOz/16,"Match_Summary",...matchSetupCSV(match),...indicationCSV(match),...baitCSV(match),...wxEventCSV(null)].join(","));
+            rows.push([...common,"","","","","","",totalFish,totalOz/16,"Match_Summary",...matchSetupCSV(match),...indicationCSV(match),...baitCSV(match),...wxEventCSV(null,match)].join(","));
             let catchNumber=0;
             events.forEach((event,index)=>{
                 const caught=event.type==="Catch";
@@ -1586,7 +1587,7 @@ recoverStartup()
     .finally(() => {
         setStorageBusy(false);
         if (matchActive() && !startupRecoveryPending && !loadFailed) {showResumeMatch();wxRefresh(state,true);}
-        else requestWakeLock();
+        else {requestWakeLock();if(preparedMatch)wxRefresh(preparedMatch);}
     });
 $("start-match").addEventListener("click", startMatch);
 $("hookbait-button").addEventListener("click",cycleHookBait);
