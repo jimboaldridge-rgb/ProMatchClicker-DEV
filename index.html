@@ -232,13 +232,45 @@
 <label id="setup-lake-new-label" hidden>New lake name<input id="setup-lake-new" maxlength="120" placeholder="Enter lake" disabled></label>
 <label class="remember-location"><input id="setup-remember-location" type="checkbox" checked> Save new venue and lake for next time</label>
 <label>Peg<input id="setup-peg" maxlength="30" placeholder="Awaiting draw"></label>
-<label>Duration (hours)<input id="setup-duration" type="number" min="1" max="12" step="0.5" required></label>
-<label>Carp average (oz)<input id="setup-carp" type="number" min="1" max="1600" required></label>
-<label>Silvers average (oz)<input id="setup-silver" type="number" min="1" max="1600" required></label>
-<label>Water clarity<select id="setup-clarity"><option value="">Not assessed</option><option value="1">1 — Coloured</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10 — Crystal clear</option></select></label>
-<label>Actual water temperature at start (°C)<input id="setup-water-temp" type="number" inputmode="decimal" min="0" max="40" step="0.1" placeholder="Optional"></label>
+<div class="setup-stepper " role="group" aria-label="Match duration">
+<div class="setup-stepper-label">Match duration</div>
+<input type="hidden" id="setup-duration">
+<div class="setup-stepper-row"><button type="button" id="setup-duration-minus" aria-label="Decrease Match duration">‹</button><output id="setup-duration-value" aria-live="polite">5h 00m</output><button type="button" id="setup-duration-plus" aria-label="Increase Match duration">›</button></div>
+
+</div>
+<div class="setup-pair"><div class="setup-stepper setup-carp" role="group" aria-label="Carp / F1 average">
+<div class="setup-stepper-label">Carp / F1 average</div>
+<input type="hidden" id="setup-carp">
+<div class="setup-stepper-row"><button type="button" id="setup-carp-minus" aria-label="Decrease Carp / F1 average">−</button><output id="setup-carp-value" aria-live="polite">2 lb 0 oz</output><button type="button" id="setup-carp-plus" aria-label="Increase Carp / F1 average">+</button></div>
+
+</div><div class="setup-stepper setup-silver" role="group" aria-label="Silverfish average">
+<div class="setup-stepper-label">Silverfish average</div>
+<input type="hidden" id="setup-silver">
+<div class="setup-stepper-row"><button type="button" id="setup-silver-minus" aria-label="Decrease Silverfish average">−</button><output id="setup-silver-value" aria-live="polite">0 lb 2 oz</output><button type="button" id="setup-silver-plus" aria-label="Increase Silverfish average">+</button></div>
+
+</div></div>
+<div class="setup-stepper " role="group" aria-label="Water clarity">
+<div class="setup-stepper-label">Water clarity</div>
+<input type="hidden" id="setup-clarity">
+<div class="setup-stepper-row"><button type="button" id="setup-clarity-minus" aria-label="Decrease Water clarity">‹</button><output id="setup-clarity-value" aria-live="polite">Not assessed</output><button type="button" id="setup-clarity-plus" aria-label="Increase Water clarity">›</button></div>
+<button class="setup-clear" type="button" id="setup-clarity-clear">Clear reading</button>
+</div>
+<div class="setup-clarity-scale" aria-hidden="true"><div id="setup-clarity-scale-1" class="setup-clarity-cell"><span style="background:#59432b"></span><small>1</small></div><div id="setup-clarity-scale-2" class="setup-clarity-cell"><span style="background:#725435"></span><small>2</small></div><div id="setup-clarity-scale-3" class="setup-clarity-cell"><span style="background:#8a704b"></span><small>3</small></div><div id="setup-clarity-scale-4" class="setup-clarity-cell"><span style="background:#998c65"></span><small>4</small></div><div id="setup-clarity-scale-5" class="setup-clarity-cell"><span style="background:#a1a083"></span><small>5</small></div><div id="setup-clarity-scale-6" class="setup-clarity-cell"><span style="background:#a5b4a2"></span><small>6</small></div><div id="setup-clarity-scale-7" class="setup-clarity-cell"><span style="background:#a3c5bf"></span><small>7</small></div><div id="setup-clarity-scale-8" class="setup-clarity-cell"><span style="background:#a8d4db"></span><small>8</small></div><div id="setup-clarity-scale-9" class="setup-clarity-cell"><span style="background:#b9e5f0"></span><small>9</small></div><div id="setup-clarity-scale-10" class="setup-clarity-cell"><span style="background:#d9f5ff"></span><small>10</small></div></div>
+<div class="setup-scale-labels"><span>Very coloured</span><span>Crystal clear</span></div>
+<div class="setup-pair"><div class="setup-stepper setup-water" role="group" aria-label="Water temperature">
+<div class="setup-stepper-label">Water temperature</div>
+<input type="hidden" id="setup-water-temp">
+<div class="setup-stepper-row"><button type="button" id="setup-water-temp-minus" aria-label="Decrease Water temperature">‹</button><output id="setup-water-temp-value" aria-live="polite">—</output><button type="button" id="setup-water-temp-plus" aria-label="Increase Water temperature">›</button></div>
+<button class="setup-clear" type="button" id="setup-water-temp-clear">Clear reading</button>
+</div><div class="setup-stepper setup-air" role="group" aria-label="Air temperature">
+<div class="setup-stepper-label">Air temperature</div>
+<input type="hidden" id="setup-air-temp">
+<div class="setup-stepper-row"><button type="button" id="setup-air-temp-minus" aria-label="Decrease Air temperature">‹</button><output id="setup-air-temp-value" aria-live="polite">—</output><button type="button" id="setup-air-temp-plus" aria-label="Increase Air temperature">›</button></div>
+<button class="setup-clear" type="button" id="setup-air-temp-clear">Clear reading</button>
+</div></div>
+<p class="setup-temp-note">Optional actual starting temperatures · −10 to 40°C · Hold arrows to adjust faster</p>
 <p>Confirmed preparation is saved on this device. You can reopen it to edit the peg before starting.</p>
-<button type="submit">Confirm Setup</button><button type="button" id="cancel-setup">Cancel</button>
+<div class="setup-actions"><button type="submit">Confirm Setup</button><button type="button" id="cancel-setup">Cancel</button></div>
 </form></dialog>
 <dialog id="settings-dialog" style="background:#1c2935;color:white;border:1px solid #405363;border-radius:12px;width:90%;max-width:420px">
 <h2>Settings — preview</h2>
@@ -248,12 +280,38 @@
 <details><summary>Keepnets, Baits &amp; Methods</summary><p>Future development.</p></details>
 <details><summary>Data &amp; Backup</summary><p>Full JSON backup includes match history, current match, prepared match, saved venues and lakes, and stored settings. Keep a copy outside the app.</p><button id="create-backup" type="button">Create Full Backup</button><label for="restore-backup" style="display:block;margin-top:12px">Restore From Backup (JSON)</label><input id="restore-backup" type="file" accept=".json,application/json" style="max-width:100%;font-size:16px"><p id="backup-status" role="status">No backup generated in this session.</p><p>Restore adds missing records and stops on conflicts. Finish any active match first. CSV export remains on the main screen.</p></details>
 <button id="close-settings">Close</button></dialog>
-<style>#setup-form label{display:block;margin:10px 0;font-size:16px}#setup-form label[hidden]{display:none!important}#setup-form input:not([type=checkbox]),#setup-form select{display:block;width:100%;max-width:none;box-sizing:border-box;min-height:46px;font-size:19px;text-align:left;padding:9px 12px;color:white;background:#101820;border:1px solid #405363;border-radius:9px}#setup-form .remember-location{display:flex;align-items:center;gap:9px}#setup-form input[type=checkbox]{width:20px;height:20px;max-width:20px;flex:none}#setup-form button{font-size:17px;min-height:44px;margin-bottom:6px}#setup-form p{font-size:15px}#settings-dialog details{padding:12px 0}dialog::backdrop{background:#000b}</style>
+<style>#setup-form label{display:block;margin:10px 0;font-size:16px}#setup-form label[hidden]{display:none!important}#setup-form input:not([type=checkbox]),#setup-form select{display:block;width:100%;max-width:none;box-sizing:border-box;min-height:46px;font-size:19px;text-align:left;padding:9px 12px;color:white;background:#101820;border:1px solid #405363;border-radius:9px}#setup-form .remember-location{display:flex;align-items:center;gap:9px}#setup-form input[type=checkbox]{width:20px;height:20px;max-width:20px;flex:none}#setup-form button{font-size:17px;min-height:44px;margin-bottom:6px}#setup-form p{font-size:15px}#settings-dialog details{padding:12px 0}dialog::backdrop{background:#000b}
+
+#setup-dialog{box-sizing:border-box;width:94%!important;padding:12px;max-height:85dvh!important}
+#setup-form h2{font-size:20px;color:white;margin:0 0 12px}
+#setup-form .setup-stepper{min-width:0;margin:10px 0}
+#setup-form .setup-stepper-label{font-size:15px;font-weight:600;text-align:center;min-height:22px;margin-bottom:5px}
+#setup-form .setup-pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+#setup-form .setup-stepper-row{display:grid;grid-template-columns:38px minmax(0,1fr) 38px;align-items:stretch;gap:3px}
+#setup-form .setup-stepper-row button{min-height:46px;min-width:0;width:100%;margin:0;padding:0;font-size:25px;line-height:1;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+#setup-form .setup-stepper-row output{display:flex;align-items:center;justify-content:center;text-align:center;min-width:0;min-height:46px;padding:3px;background:#101820;border:1px solid #405363;border-radius:8px;font-size:clamp(13px,3.8vw,18px);font-weight:700;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#setup-form .setup-carp .setup-stepper-row button:last-child{background:#218c4e}
+#setup-form .setup-silver .setup-stepper-row button:last-child{background:#286eb5}
+#setup-form .setup-water .setup-stepper-label{color:#60a5fa}
+#setup-form .setup-air .setup-stepper-label{color:#fb923c}
+#setup-form .setup-clear{display:block;width:100%;min-height:34px;margin:5px 0 0;padding:5px;font-size:12px;background:#344454}
+#setup-form .setup-stepper button:disabled{opacity:.4}
+#setup-form .setup-clarity-scale{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:3px;margin-top:5px}
+#setup-form .setup-clarity-cell{min-width:0;text-align:center}
+#setup-form .setup-clarity-cell span{display:block;height:19px;border:2px solid transparent;border-radius:3px}
+#setup-form .setup-clarity-cell.selected span{border-color:white;box-shadow:0 0 0 1px white}
+#setup-form .setup-clarity-cell small{font-size:11px;color:#aab7c4}
+#setup-form .setup-clarity-cell.selected small{color:white;font-weight:bold}
+#setup-form .setup-scale-labels{display:flex;justify-content:space-between;font-size:12px;color:#aab7c4}
+#setup-form .setup-temp-note{font-size:12px;color:#aab7c4;text-align:center;margin:0 0 10px}
+#setup-form .setup-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#setup-form .setup-actions button[type=submit]{background:#218c4e}
+</style>
 </main>
 
     <footer>
 <p id="database-status">Database: Initialising...</p>
-        <p>ProMatchClicker DEV v0.2.5 PREVIEW R2</p>
+        <p>ProMatchClicker DEV v0.2.5 PREVIEW R3</p>
         <p id="app-status">Initial setup</p>
     </footer>
 

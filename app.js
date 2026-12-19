@@ -87,21 +87,90 @@ function csvText(value) {
     if (/^[\s]*[=+@-]/.test(text) || /^[\t\r\n]/.test(text)) text="'"+text;
     return '"'+text.replace(/"/g,'""')+'"';
 }
-const MATCH_SETUP_COLUMNS=["Match_Type","Venue","Lake","Peg","Water_Clarity","Measured_Start_Water_Temperature_C"];
+const MATCH_SETUP_COLUMNS=["Match_Type","Venue","Lake","Peg","Water_Clarity","Measured_Start_Water_Temperature_C","Measured_Start_Air_Temperature_C"];
 function matchSetupCSV(match) {
     const p=match.matchSetup||{};
-    return [csvText(p.type),csvText(p.venue),csvText(p.lake),csvText(p.peg),p.clarity??"",p.waterTempC??""];
+    return [csvText(p.type),csvText(p.venue),csvText(p.lake),csvText(p.peg),p.clarity??"",p.waterTempC??"",p.airTempC??""];
 }
 
+
+
+const SETUP_STEPS={
+    duration:{step:0.5,min:0.5,format:v=>Math.floor(v)+"h "+String(Math.round(v%1*60)).padStart(2,"0")+"m"},
+    carp:{step:4,min:1,max:1600,format:v=>formatWeight(v/16)},
+    silver:{step:1,min:1,max:1600,format:v=>formatWeight(v/16)},
+    clarity:{step:1,min:1,max:10,initial:5,format:v=>v+" / 10"},
+    "water-temp":{step:0.1,min:-10,max:40,initial:10,format:v=>v.toFixed(1)+"°C"},
+    "air-temp":{step:0.1,min:-10,max:40,initial:10,format:v=>v.toFixed(1)+"°C"}
+};
+function setSetupValue(key,value) {
+    const config=SETUP_STEPS[key];
+    $("setup-"+key).value=value==null?"":String(value);
+    $("setup-"+key+"-value").textContent=value==null?(key==="clarity"?"Not assessed":"—"):config.format(value);
+    $("setup-"+key+"-minus").disabled=value!=null&&value<=config.min;
+    $("setup-"+key+"-plus").disabled=value!=null&&(config.max!==undefined?value>=config.max:key==="duration"&&!Number.isSafeInteger((value+config.step)*3600000));
+    const clear=$("setup-"+key+"-clear");
+    if(clear)clear.disabled=value==null;
+    if(key==="clarity") {
+        for(let i=1;i<=10;i++) $("setup-clarity-scale-"+i).classList.toggle("selected",value===i);
+    }
+}
+function adjustSetupValue(key,direction) {
+    const config=SETUP_STEPS[key],raw=$("setup-"+key).value;
+    const next=raw===""?config.initial:Math.round((Number(raw)+direction*config.step)*10)/10;
+    if(!Number.isFinite(next))return;
+    const bounded=Math.max(config.min,Math.min(config.max??Infinity,next));
+    if(key==="duration"&&!Number.isSafeInteger(bounded*3600000))return;
+    setSetupValue(key,bounded);
+}
+// A tap changes one step. Holding a temperature arrow repeats after 400 ms.
+function bindSetupArrow(button,key,direction) {
+    let delay=null,repeat=null,repeated=false;
+    const stop=()=>{clearTimeout(delay);clearInterval(repeat);delay=null;repeat=null;};
+    button.addEventListener("click",event=>{
+        if(repeated&&event.detail!==0){repeated=false;return;}
+        repeated=false;
+        adjustSetupValue(key,direction);
+    });
+    if(!key.endsWith("-temp"))return;
+    button.addEventListener("pointerdown",event=>{
+        if(!event.isPrimary||event.button!==0)return;
+        stop();repeated=false;
+        button.setPointerCapture?.(event.pointerId);
+        delay=setTimeout(()=>{
+            repeated=true;
+            adjustSetupValue(key,direction);
+            repeat=setInterval(()=>{
+                if(button.disabled||!$("setup-dialog").open){stop();return;}
+                adjustSetupValue(key,direction);
+            },75);
+        },400);
+    });
+    for(const event of ["pointerup","pointercancel","lostpointercapture"])button.addEventListener(event,stop);
+    button.addEventListener("contextmenu",event=>event.preventDefault());
+    window.addEventListener("blur",stop);
+    $("setup-dialog").addEventListener("close",stop);
+    document.addEventListener("visibilitychange",()=>{if(document.visibilityState!=="visible")stop();});
+}
+function bindSetupControls() {
+    for(const key of Object.keys(SETUP_STEPS)) {
+        bindSetupArrow($("setup-"+key+"-minus"),key,-1);
+        bindSetupArrow($("setup-"+key+"-plus"),key,1);
+        $("setup-"+key+"-clear")?.addEventListener("click",()=>setSetupValue(key,null));
+    }
+}
+function validStartTemperature(value) {
+    return value==null || Number.isFinite(value)&&value>=-10&&value<=40&&Math.abs(value*10-Math.round(value*10))<1e-8;
+}
 
 function validPreparedMatch(p) {
     return p !== null && typeof p === "object" &&
         ["competition","practice","test"].includes(p.type) &&
         ["venue","lake","peg"].every(k => typeof p[k] === "string" && p[k].length <= (k === "peg" ? 30 : 120)) &&
-        Number.isInteger(p.duration) && p.duration >= 3600000 && p.duration <= 43200000 && p.duration % 1800000 === 0 &&
+        Number.isSafeInteger(p.duration) && p.duration > 0 && p.duration % 1800000 === 0 &&
         ["carpAverage","silverAverage"].every(k => Number.isFinite(p[k]) && Number.isInteger(p[k]*16) && p[k]*16 >= 1 && p[k]*16 <= 1600) &&
         (p.clarity === null || Number.isInteger(p.clarity) && p.clarity >= 1 && p.clarity <= 10) &&
-        (p.waterTempC == null || Number.isFinite(p.waterTempC) && p.waterTempC >= 0 && p.waterTempC <= 40 && Math.abs(p.waterTempC*10-Math.round(p.waterTempC*10))<1e-8);
+        validStartTemperature(p.waterTempC) && validStartTemperature(p.airTempC);
 }
 
 function savePreparedMatch(p, remember=true) {
@@ -1173,18 +1242,20 @@ function openSetup() {
     $("setup-peg").value=p.peg;
     fillLocationChoice("venue",savedLocations.map(v=>v.venue),p.venue);
     refreshLakeChoices(p.lake);
-    $("setup-water-temp").value=p.waterTempC??"";
     $("setup-remember-location").checked=true;
-    $("setup-duration").value=p.duration/3600000;
-    $("setup-carp").value=Math.max(1,Math.round(p.carpAverage*16));
-    $("setup-silver").value=Math.max(1,Math.round(p.silverAverage*16));
-    $("setup-clarity").value=p.clarity??"";
+    setSetupValue("duration",p.duration/3600000);
+    setSetupValue("carp",Math.min(1600,Math.max(1,Math.round(p.carpAverage*16))));
+    setSetupValue("silver",Math.min(1600,Math.max(1,Math.round(p.silverAverage*16))));
+    setSetupValue("clarity",p.clarity??null);
+    setSetupValue("water-temp",p.waterTempC??null);
+    setSetupValue("air-temp",p.airTempC??null);
     $("setup-dialog").showModal();
 }
+bindSetupControls();
 $("setup-form").addEventListener("submit",event=>{
     event.preventDefault();
     if (matchActive() || storageBusy || loadFailed || startupRecoveryPending) return;
-    const draft={type:$("setup-type").value,venue:readLocationChoice("venue"),lake:readLocationChoice("lake"),peg:$("setup-peg").value.trim(),duration:Number($("setup-duration").value)*3600000,carpAverage:Number($("setup-carp").value)/16,silverAverage:Number($("setup-silver").value)/16,clarity:$("setup-clarity").value===""?null:Number($("setup-clarity").value),waterTempC:$("setup-water-temp").value===""?null:Number($("setup-water-temp").value)};
+    const draft={type:$("setup-type").value,venue:readLocationChoice("venue"),lake:readLocationChoice("lake"),peg:$("setup-peg").value.trim(),duration:Number($("setup-duration").value)*3600000,carpAverage:Number($("setup-carp").value)/16,silverAverage:Number($("setup-silver").value)/16,clarity:$("setup-clarity").value===""?null:Number($("setup-clarity").value),waterTempC:$("setup-water-temp").value===""?null:Number($("setup-water-temp").value),airTempC:$("setup-air-temp").value===""?null:Number($("setup-air-temp").value)};
     if (savePreparedMatch(draft,$("setup-remember-location").checked)) $("setup-dialog").close();
     else alert("Setup not saved. Your previous preparation is retained. Please retry.");
 });
