@@ -27,17 +27,18 @@ const PREF_STEPS=[
     ["fdi-midhigh","fdiMidHigh",1,925.6,1053.6,v=>v.toFixed(1)+" hPa"],
     ["fdi-high","fdiHigh",1,925.6,1053.6,v=>v.toFixed(1)+" hPa"]
 ];
+function preferenceValue(key){return matchActive()&&key.endsWith('NetCount')?netCount(key==='carpNetCount'?'carp':'silver'):preferences[key];}
 function preferenceCandidate(spec,direction){
     const [,key,step,min,max]=spec;
-    return {...preferences,[key]:Math.round(Math.max(min,Math.min(max,preferences[key]+direction*step))*10)/10};
+    return {...preferences,[key]:Math.round(Math.max(min,Math.min(max,preferenceValue(key)+direction*step))*10)/10};
 }
 function renderPreferences(){
     for(const spec of PREF_STEPS){
         const [id,key,,,,format]=spec;
-        $(id+"-value").textContent=format(preferences[key]);
+        $(id+"-value").textContent=format(preferenceValue(key));
         for(const [suffix,direction] of [["minus",-1],["plus",1]]){
             const next=preferenceCandidate(spec,direction);
-            $(id+"-"+suffix).disabled=storageBusy||loadFailed||startupRecoveryPending||next[key]===preferences[key]||!validPreferences(next)||!netPrefsAllowed(next);
+            $(id+"-"+suffix).disabled=storageBusy||loadFailed||startupRecoveryPending||next[key]===preferenceValue(key)||!validPreferences(next)||!netPrefsAllowed(next,key)||key==='netWarningPct'&&!preferences.netWarningEnabled;
         }
     }
     $("net-warning-enabled").checked=preferences.netWarningEnabled;
@@ -47,17 +48,17 @@ function renderPreferences(){
     $("manual-pressure-enabled").disabled=storageBusy||loadFailed||startupRecoveryPending;
     for(const id of ["reset-fish-defaults","reset-scales"])$(id).disabled=storageBusy||loadFailed||startupRecoveryPending;
 }
-function applyPreferences(next){
-    if(storageBusy||loadFailed||startupRecoveryPending||!validPreferences(next)||!netPrefsAllowed(next))return false;
+function applyPreferences(next,key=null){
+    if(storageBusy||loadFailed||startupRecoveryPending||!validPreferences(next)||!netPrefsAllowed(next,key))return false;
     const previous=preferences,ctx=wxContext(),previousWeather=ctx?.weather,previousNetCounts=state.netCounts;preferences=next;
-    if(matchActive()&&(next.carpNetCount!==previous.carpNetCount||next.silverNetCount!==previous.silverNetCount))state.netCounts={carp:next.carpNetCount,silver:next.silverNetCount};
+    if(matchActive()&&key?.endsWith('NetCount'))state.netCounts={carp:netCount('carp'),silver:netCount('silver'),[key==='carpNetCount'?'carp':'silver']:next[key]};
     if(previous.manualPressure&&!next.manualPressure&&previousWeather){const m=wxManual(previousWeather);if(m.pressure!=null)ctx.weather={...previousWeather,manual:[...previousWeather.manual,{...m,at:Date.now(),pressure:null,pressureAt:null}]};}
     if(!saveState()){preferences=previous;if(previousNetCounts===undefined)delete state.netCounts;else state.netCounts=previousNetCounts;if(ctx&&previousWeather)ctx.weather=previousWeather;renderPreferences();return false;}
     
     renderPreferences();updateDisplay();return true;
 }
 function bindPreferences(){
-    for(const spec of PREF_STEPS)for(const [suffix,direction] of [["minus",-1],["plus",1]])$(spec[0]+"-"+suffix).addEventListener("click",()=>applyPreferences(preferenceCandidate(spec,direction)));
+    for(const spec of PREF_STEPS)for(const [suffix,direction] of [["minus",-1],["plus",1]])$(spec[0]+"-"+suffix).addEventListener("click",()=>applyPreferences(preferenceCandidate(spec,direction),spec[1]));
     $("reset-fish-defaults").addEventListener("click",()=>applyPreferences({...preferences,carpOz:32,silverOz:2}));
     $("reset-scales").addEventListener("click",()=>applyPreferences({...preferences,...Object.fromEntries(Object.entries(FACTORY_PREFS).filter(([k])=>k.startsWith("ffi")||k.startsWith("fdi")))}));
     $("net-warning-enabled").addEventListener("change",()=>{if(!applyPreferences({...preferences,netWarningEnabled:$("net-warning-enabled").checked}))renderPreferences();});
@@ -321,7 +322,7 @@ function recordRecast(){
     if(!canRecast())return false;
     const time=Date.now();
     const actionOrder=nextActionOrder();
-    (state.recasts??=[]).push({time,kind:state.recastStartedAt==null?"Cast":"Recast",hookBait:currentHookBait(),method:currentMethod(),actionOrder,previousAnchor:state.recastStartedAt??null,previousAnchorOrder:state.recastAnchorOrder??null,weather:wxSnapshot(time)});
+    (state.recasts??=[]).push({time,kind:state.recastStartedAt==null?"Cast":"Recast",hookBait:currentHookBait(),feedBait:currentFeedBait(),method:currentMethod(),actionOrder,previousAnchor:state.recastStartedAt??null,previousAnchorOrder:state.recastAnchorOrder??null,weather:wxSnapshot(time)});
     state.recastStartedAt=time;
     state.recastAnchorOrder=actionOrder;
     saveState();updateDisplay();return true;
@@ -405,12 +406,10 @@ const NET_CATEGORIES=["carp","silver"];
 function netCount(category,match=state){return match.netCounts?.[category]??preferences[category+"NetCount"]??3;}
 function currentNet(category,match=state){return match.activeNets?.[category]??1;}
 function netWeightOz(category,net,match=state){return match[category].reduce((sum,f)=>sum+((f.net??1)===net?f.weightOz:0),0);}
-function netPrefsAllowed(p){
-    if(!matchActive())return true;
-    return NET_CATEGORIES.every(k=>{
-        if(p[k+"NetCount"]===preferences[k+"NetCount"])return true;
-        return p[k+"NetCount"]>=Math.max(currentNet(k),...state[k].map(f=>f.net??1));
-    });
+function netPrefsAllowed(p,key=null){
+    if(!matchActive()||!key?.endsWith("NetCount"))return true;
+    const k=key==="carpNetCount"?"carp":"silver";
+    return p[key]>=state[k].reduce((highest,f)=>Math.max(highest,f.net??1),currentNet(k));
 }
 function netWarning(oz,limit,p=preferences){
     if(!p.netWarningEnabled)return "";
