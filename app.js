@@ -201,11 +201,11 @@ function latestVenueBaits(matches,venue,lake){
     const latest=matches.filter(m=>m&&validTime(m.startTime)&&validTime(m.endTime)&&m.endTime>=m.startTime&&["competition","practice"].includes(m.matchSetup?.type)&&typeof m.matchSetup.venue==="string"&&typeof m.matchSetup.lake==="string"&&locationKey(m.matchSetup.venue)===locationKey(venue)&&locationKey(m.matchSetup.lake)===locationKey(lake)).sort((a,b)=>b.startTime-a.startTime)[0];
     if(!latest)return null;
     const p=latest.matchSetup;
-    return {hookBaits:validBaitList(p.hookBaits)?p.hookBaits:[],feedBaits:validBaitList(p.feedBaits)?p.feedBaits:[],startTime:latest.startTime};
+    return {hookBaits:validBaitList(p.hookBaits)?p.hookBaits:[],feedBaits:validBaitList(p.feedBaits)?p.feedBaits:[],methods:validMethods(p.methods)?p.methods:[],startTime:latest.startTime};
 }
 async function recallVenueBaits(){
     const generation=++baitRecallGeneration,venue=readLocationChoice("venue"),lake=readLocationChoice("lake");
-    renderBaitChoices("hookBaits",[]);renderBaitChoices("feedBaits",[]);
+    for(const key of ["hookBaits","feedBaits","methods"])renderBaitChoices(key,[]);
     const status=$("bait-recall-status");
     status.textContent="";
     if(!venue||!lake&&lakesForVenue(venue).length)return;
@@ -216,11 +216,11 @@ async function recallVenueBaits(){
         if(generation!==baitRecallGeneration||!$("setup-dialog").open||venue!==readLocationChoice("venue")||lake!==readLocationChoice("lake"))return;
         const previous=latestVenueBaits(matches,venue,lake);
         if(previous){
-            renderBaitChoices("hookBaits",previous.hookBaits);renderBaitChoices("feedBaits",previous.feedBaits);
-            status.textContent="Baits recalled from "+new Date(previous.startTime).toLocaleDateString("en-GB")+". Edit as needed.";
+            for(const key of ["hookBaits","feedBaits","methods"])renderBaitChoices(key,previous[key]);
+            status.textContent="Baits and methods recalled from "+new Date(previous.startTime).toLocaleDateString("en-GB")+". Edit as needed.";
         }else status.textContent="No previous fishing session at this venue and lake.";
     }catch(error){
-        if(generation===baitRecallGeneration)status.textContent="Previous baits unavailable. Select them manually.";
+        if(generation===baitRecallGeneration)status.textContent="Previous baits and methods unavailable. Select them manually.";
     }
 }
 function currentHookBait(match=state) {return match.hookBait??null;}
@@ -369,7 +369,7 @@ function addCustomMethod(source){
     const previous=savedMethods;
     savedMethods=[...savedMethods,name];
     if(!saveState()){savedMethods=previous;return false;}
-    if(source==="setup")renderBaitChoices("methods",[...readBaitChoices("methods"),name]);
+    if(source==="setup"){++baitRecallGeneration;renderBaitChoices("methods",[...readBaitChoices("methods"),name]);$("bait-recall-status").textContent="Tactics selected manually.";}
     renderMethodLibrary();input.value="";return true;
 }
 function validMethodState(match){
@@ -852,10 +852,17 @@ function playTimerTick() {
 function countdownRemaining() {
     return state.startTime===null?(preparedMatch?.duration??state.duration):state.duration-(referenceTime()-state.startTime);
 }
+let showActualTime=false;
+function localClockText(date=new Date()){
+    return [date.getHours(),date.getMinutes(),date.getSeconds()].map(value=>String(value).padStart(2,"0")).join(":");
+}
+function toggleTimerDisplay(){showActualTime=!showActualTime;updateTimer();}
 function updateTimer() {
     const remaining=countdownRemaining(),seconds=Math.max(0,Math.ceil(remaining/1000));
     const timer=$("timer");
-    timer.textContent=formatTime(seconds*1000);
+    timer.textContent=showActualTime?localClockText():formatTime(seconds*1000);
+    $("timer-label").textContent=showActualTime?"ACTUAL TIME":"TIME REMAINING";
+    $("timer-toggle").setAttribute("aria-pressed",String(showActualTime));
     const active=matchActive(),started=state.startTime!==null;
     timer.classList.toggle("timer-final-hour",started&&remaining>0&&remaining<=3600000);
     timer.classList.toggle("timer-expired",started&&remaining<=0);
@@ -1766,6 +1773,7 @@ function openSetup() {
 bindSetupControls();
 bindAutoReturn();
 bindPreferences();wxBind();wxRender();
+$("timer-toggle").addEventListener("click",toggleTimerDisplay);
 $("setup-type").addEventListener("change",()=>{const v=Number($("setup-duration").value),cfg=setupConfig("duration");setSetupValue("duration",Math.max(cfg.min,Math.ceil(v/cfg.step)*cfg.step));});
 $("setup-form").addEventListener("submit",event=>{
     event.preventDefault();
@@ -1781,9 +1789,9 @@ $("setup-venue-new").addEventListener("change",recallVenueBaits);
 $("setup-lake").addEventListener("change",()=>{showNewLocation("lake");recallVenueBaits();});
 $("setup-lake-new").addEventListener("input",()=>{++baitRecallGeneration;});
 $("setup-lake-new").addEventListener("change",recallVenueBaits);
-for(const key of ["hookBaits","feedBaits"]){
+for(const key of ["hookBaits","feedBaits","methods"]){
     $("setup-"+key).addEventListener("click",event=>{
-        if(event.target.closest(".bait-choice")){++baitRecallGeneration;$("bait-recall-status").textContent="Baits selected manually.";}
+        if(event.target.closest(".bait-choice")){++baitRecallGeneration;$("bait-recall-status").textContent="Tactics selected manually.";}
     });
 }
 $("setup-dialog").addEventListener("close",()=>{++baitRecallGeneration;});
