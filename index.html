@@ -63,6 +63,7 @@
             <div id="total-fish">0 Fish</div>
         </section>
 
+        <p id="fishing-selection-hint" role="status" hidden></p>
         <!-- FISH COUNTERS -->
 
         <div class="fish-panels">
@@ -90,13 +91,9 @@
 
 </div>
 
-                <button id="carp-net"
-                        class="net-button"
-                        disabled>
-                    NET --
-                </button>
+                
 
-                <button id="undo-carp">Undo</button>
+                
 
             </section>
 
@@ -123,13 +120,9 @@
 
 </div>
 
-                <button id="silver-net"
-                        class="net-button"
-                        disabled>
-                    NET --
-                </button>
+                
 
-                <button id="undo-silver">Undo</button>
+                
 
             </section>
 
@@ -142,15 +135,26 @@
             <div class="event-control"><button id="lost-fish-button" disabled>
                 LOST FISH
                 <span id="lost-fish-count">0</span>
-            </button><button type="button" id="undo-lost-fish" class="undo-event" disabled>Undo lost fish</button></div>
+            </button></div>
 
             <div class="event-control"><button id="missed-bite-button" disabled>
                 MISSED BITE
                 <span id="missed-bite-count">0</span>
-            </button><button type="button" id="undo-missed-bite" class="undo-event" disabled>Undo missed bite</button></div>
+            </button></div>
 
         </div>
 
+        <section id="recast-section" hidden><button type="button" id="recast-button"><span>RECAST</span><strong id="recast-time">00:00</strong><span id="recast-caption">Time since cast</span></button></section>
+        <button type="button" id="undo-last-action" disabled><span>UNDO LAST ACTION</span><small id="undo-last-label">No fishing actions recorded</small></button>
+        <div class="keepnet-panels"><button id="carp-net"
+                        class="net-button"
+                        disabled>
+                    NET --
+                </button><button id="silver-net"
+                        class="net-button"
+                        disabled>
+                    NET --
+                </button></div>
         <!-- HOOKBAIT -->
 
         <section id="hookbait-section">
@@ -164,7 +168,7 @@
         </section>
 
         <section id="method-section" hidden><h2>CURRENT METHOD</h2><button id="method-button" disabled>Not selected</button></section>
-        <section id="recast-section" hidden><button type="button" id="recast-button"><span>RECAST</span><strong id="recast-time">00:00</strong><span id="recast-caption">Time since cast</span></button></section>
+        
         <!-- MATCH STATISTICS -->
 
         <section id="match-statistics">
@@ -238,6 +242,7 @@
 <div class="setup-stepper-row"><button type="button" id="setup-silver-minus" aria-label="Decrease Silverfish average">−</button><output id="setup-silver-value" aria-live="polite">0 lb 2 oz</output><button type="button" id="setup-silver-plus" aria-label="Increase Silverfish average">+</button></div>
 
 </div></div>
+<div class="setup-stepper" role="group" aria-label="Keepnet weight limit"><div class="setup-stepper-label">Keepnet weight limit (per net)</div><input type="hidden" id="setup-keepnet-limit"><div class="setup-stepper-row"><button type="button" id="setup-keepnet-limit-minus" aria-label="Decrease keepnet limit">−</button><output id="setup-keepnet-limit-value" aria-live="polite">50 lb</output><button type="button" id="setup-keepnet-limit-plus" aria-label="Increase keepnet limit">+</button></div></div>
 <div class="setup-stepper " role="group" aria-label="Water clarity">
 <div class="setup-stepper-label">Water clarity</div>
 <input type="hidden" id="setup-clarity">
@@ -258,9 +263,9 @@
 <button class="setup-clear" type="button" id="setup-air-temp-clear">Clear reading</button>
 </div></div>
 <p class="setup-temp-note">Optional actual starting temperatures · −10 to 40°C · Hold arrows to adjust faster</p>
-<p id="bait-recall-status" role="status"></p><fieldset class="setup-baits"><legend>Hook baits</legend><p>Select all hook baits you are taking (optional).</p><div class="bait-choices" id="setup-hookBaits"></div></fieldset>
+<p id="bait-recall-status" role="status"></p><fieldset class="setup-baits"><legend>Hook baits</legend><p>Select at least one hook bait before starting the match.</p><div class="bait-choices" id="setup-hookBaits"></div></fieldset>
 <fieldset class="setup-baits"><legend>Feed baits</legend><p>Select all feed baits you are taking (optional).</p><div class="bait-choices" id="setup-feedBaits"></div></fieldset>
-<fieldset class="setup-baits"><legend>Fishing methods</legend><p>Select all methods you intend to use (optional).</p><div class="bait-choices" id="setup-methods"></div><label for="new-method-setup">New method name</label><input id="new-method-setup" maxlength="80" placeholder="Enter method name"><button type="button" id="add-method-setup">+ Add New Method</button></fieldset>
+<fieldset class="setup-baits"><legend>Fishing methods</legend><p>Select at least one fishing method before starting the match.</p><div class="bait-choices" id="setup-methods"></div><label for="new-method-setup">New method name</label><input id="new-method-setup" maxlength="80" placeholder="Enter method name"><button type="button" id="add-method-setup">+ Add New Method</button></fieldset>
 <p>Confirmed preparation is saved on this device. You can reopen it to edit the peg before starting.</p>
 <div class="setup-actions"><button type="submit">Confirm Setup</button><button type="button" id="cancel-setup">Cancel</button></div>
 </form></dialog>
@@ -303,7 +308,7 @@
 
     <footer>
 <p id="database-status">Database: Initialising...</p>
-        <p>ProMatchClicker DEV v0.2.5 PREVIEW R7</p>
+        <p>ProMatchClicker DEV v0.2.5 PREVIEW R8</p>
         <p id="app-status">Initial setup</p>
     </footer>
 
