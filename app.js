@@ -22,21 +22,96 @@ function newMatch() {
 let state = newMatch();
 let preparedMatch = null;
 
+let savedLocations = [];
+const locationKey = name => name.trim().toLowerCase();
+function validSavedLocations(list) {
+    if (!Array.isArray(list)) return false;
+    const names=new Set();
+    for (const entry of list) {
+        if (!entry || typeof entry.venue!=="string" || !entry.venue.trim() || entry.venue.length>120 ||
+            !Array.isArray(entry.lakes) || names.has(locationKey(entry.venue))) return false;
+        names.add(locationKey(entry.venue));
+        const lakes=new Set();
+        for (const lake of entry.lakes) {
+            if (typeof lake!=="string" || !lake.trim() || lake.length>120 || lakes.has(locationKey(lake))) return false;
+            lakes.add(locationKey(lake));
+        }
+    }
+    return true;
+}
+function mergeLocations(base, extra) {
+    const result=base.map(v=>({venue:v.venue,lakes:[...v.lakes]}));
+    for (const item of extra) {
+        const venue=item.venue.trim();
+        if (!venue) continue;
+        let entry=result.find(v=>locationKey(v.venue)===locationKey(venue));
+        if (!entry) {entry={venue,lakes:[]};result.push(entry);}
+        for (const raw of item.lakes) {
+            const lake=raw.trim();
+            if (lake && !entry.lakes.some(v=>locationKey(v)===locationKey(lake))) entry.lakes.push(lake);
+        }
+    }
+    return result;
+}
+function lakesForVenue(venue) {
+    return savedLocations.find(v=>locationKey(v.venue)===locationKey(venue))?.lakes || [];
+}
+function readLocationChoice(kind) {
+    const value=$("setup-"+kind).value;
+    return value==="new" ? $("setup-"+kind+"-new").value.trim() : value.startsWith("saved:") ? value.slice(6) : "";
+}
+function showNewLocation(kind) {
+    const show=$("setup-"+kind).value==="new";
+    $("setup-"+kind+"-new-label").hidden=!show;
+    const input=$("setup-"+kind+"-new");
+    input.disabled=!show;
+    input.required=show;
+}
+function fillLocationChoice(kind,names,current="") {
+    const select=$("setup-"+kind);
+    select.replaceChildren();
+    const add=(value,label)=>{const option=document.createElement("option");option.value=value;option.textContent=label;select.appendChild(option);};
+    add("",kind==="venue"?"Select venue (optional)":"No lake / awaiting draw");
+    for (const name of [...names].sort((a,b)=>a.localeCompare(b))) add("saved:"+name,name);
+    add("new",kind==="venue"?"+ Add New Venue":"+ Add New Lake");
+    const match=names.find(n=>locationKey(n)===locationKey(current));
+    select.value=match?"saved:"+match:current?"new":"";
+    $("setup-"+kind+"-new").value=match?"":current;
+    showNewLocation(kind);
+}
+function refreshLakeChoices(current="") {
+    fillLocationChoice("lake",lakesForVenue(readLocationChoice("venue")),current);
+}
+function csvText(value) {
+    let text=String(value??"");
+    if (/^[\s]*[=+@-]/.test(text) || /^[\t\r\n]/.test(text)) text="'"+text;
+    return '"'+text.replace(/"/g,'""')+'"';
+}
+const MATCH_SETUP_COLUMNS=["Match_Type","Venue","Lake","Peg","Water_Clarity","Measured_Start_Water_Temperature_C"];
+function matchSetupCSV(match) {
+    const p=match.matchSetup||{};
+    return [csvText(p.type),csvText(p.venue),csvText(p.lake),csvText(p.peg),p.clarity??"",p.waterTempC??""];
+}
+
+
 function validPreparedMatch(p) {
     return p !== null && typeof p === "object" &&
         ["competition","practice","test"].includes(p.type) &&
         ["venue","lake","peg"].every(k => typeof p[k] === "string" && p[k].length <= (k === "peg" ? 30 : 120)) &&
         Number.isInteger(p.duration) && p.duration >= 3600000 && p.duration <= 43200000 && p.duration % 1800000 === 0 &&
         ["carpAverage","silverAverage"].every(k => Number.isFinite(p[k]) && Number.isInteger(p[k]*16) && p[k]*16 >= 1 && p[k]*16 <= 1600) &&
-        (p.clarity === null || Number.isInteger(p.clarity) && p.clarity >= 1 && p.clarity <= 10);
+        (p.clarity === null || Number.isInteger(p.clarity) && p.clarity >= 1 && p.clarity <= 10) &&
+        (p.waterTempC == null || Number.isFinite(p.waterTempC) && p.waterTempC >= 0 && p.waterTempC <= 40 && Math.abs(p.waterTempC*10-Math.round(p.waterTempC*10))<1e-8);
 }
 
-function savePreparedMatch(p) {
+function savePreparedMatch(p, remember=true) {
     if (matchActive() || storageBusy || loadFailed || startupRecoveryPending || !validPreparedMatch(p)) return false;
-    const previous = preparedMatch;
+    const previous = preparedMatch, previousLocations=savedLocations;
     preparedMatch = {...p};
+    if (remember && p.venue.trim()) savedLocations=mergeLocations(savedLocations,[{venue:p.venue,lakes:p.lake.trim()?[p.lake]:[]}]);
     if (!saveState()) {
         preparedMatch = previous;
+        savedLocations = previousLocations;
         updateDisplay();
         return false;
     }
@@ -70,7 +145,9 @@ function loadState() {
         const saved = localStorage.getItem(STORAGE_KEY);
 
         if (saved) {
-            const {preparedMatch: draft = null, ...savedState} = JSON.parse(saved);
+            const {preparedMatch: draft = null, savedLocations: locations = [], ...savedState} = JSON.parse(saved);
+            if (!validSavedLocations(locations)) throw Error("Invalid saved locations");
+            savedLocations=locations;
             if (draft !== null && !validPreparedMatch(draft)) throw new Error("Invalid saved draft");
             state = savedState;
             preparedMatch = draft;
@@ -101,6 +178,7 @@ function loadState() {
     } catch (error) {
         state = newMatch();
         preparedMatch = null;
+        savedLocations = [];
         loadFailed = true;
         alert("Unable to load saved match data. Existing storage will not be overwritten.");
     }
@@ -112,7 +190,7 @@ function saveState(notify = true) {
     try {
         localStorage.setItem(
             STORAGE_KEY,
-            JSON.stringify({...state, preparedMatch})
+            JSON.stringify({...state, preparedMatch, savedLocations})
         );
         localSaveFailed = false;
         return true;
@@ -505,7 +583,8 @@ function exportCSV(emergency = false) {
             "Catch_Timestamp",
             "Category",
             "Estimated_Weight_lb",
-            "Elapsed_Seconds"
+            "Elapsed_Seconds",
+            ...MATCH_SETUP_COLUMNS
         ].join(",")
     ];
 
@@ -521,7 +600,8 @@ function exportCSV(emergency = false) {
             fish.weight,
             Math.floor(
                 (fish.time - state.startTime) / 1000
-            )
+            ),
+            ...matchSetupCSV(state)
         ].join(","));
     });
 
@@ -582,7 +662,8 @@ async function exportAllMatches() {
             "Elapsed_Seconds",
             "Match_Total_Fish",
             "Match_Total_Weight_lb",
-            "Record_Type"
+            "Record_Type",
+            ...MATCH_SETUP_COLUMNS
         ].join(",")];
 
         matches.forEach(match => {
@@ -617,7 +698,8 @@ async function exportAllMatches() {
                 "", "", "", "", "", "",
                 catches.length,
                 totalOz / 16,
-                "Match_Summary"
+                "Match_Summary",
+                ...matchSetupCSV(match)
             ].join(","));
 
             catches.forEach((fish, index) => {
@@ -634,7 +716,8 @@ async function exportAllMatches() {
                     ),
                     catches.length,
                     totalOz / 16,
-                    "Catch"
+                    "Catch",
+                    ...matchSetupCSV(match)
                 ].join(","));
             });
         });
@@ -879,7 +962,7 @@ function validTime(t) {
     return Number.isSafeInteger(t) && t >= 0 && t <= 8640000000000000;
 }
 function validBackupState(m) {
-    if (!m || !jsonData(m) || Array.isArray(m) || Object.hasOwn(m,"preparedMatch")) return false;
+    if (!m || !jsonData(m) || Array.isArray(m) || (Object.hasOwn(m,"preparedMatch") || Object.hasOwn(m,"savedLocations"))) return false;
     if (!(m.startTime === null || validTime(m.startTime)) || !(m.endTime === null || validTime(m.endTime))) return false;
     if (m.endTime !== null && (m.startTime === null || m.endTime < m.startTime)) return false;
     if (!Number.isSafeInteger(m.duration) || m.duration <= 0) return false;
@@ -895,7 +978,8 @@ function archiveState(m) {
 function validateBackup(b) {
     if (!b || !jsonData(b) || b.format !== "ProMatchClickerBackup" || b.version !== 1 ||
         !validTime(b.generatedAt) || !validBackupState(b.currentState) ||
-        !(b.draft === null || validPreparedMatch(b.draft))) throw Error("Invalid or unsupported backup format");
+        !(b.draft === null || validPreparedMatch(b.draft)) ||
+        (b.savedLocations !== undefined && !validSavedLocations(b.savedLocations))) throw Error("Invalid or unsupported backup format");
     if (b.currentState.startTime !== null && b.currentState.endTime === null && b.draft !== null)
         throw Error("Backup contains both an active match and a prepared draft");
     for (const store of BACKUP_STORES) {
@@ -916,7 +1000,7 @@ function sameArchive(a,b) {
     return sameData(x,y);
 }
 // Plan additions without overwriting any existing database record or prepared match.
-function planBackupRestore(b, existing, current, draft) {
+function planBackupRestore(b, existing, current, draft, locations=savedLocations) {
     validateBackup(b);
     if (!validBackupState(current)) throw Error("Current state is invalid; restore stopped");
     if (current.startTime!==null && current.endTime===null) throw Error("Finish the current match before restoring");
@@ -947,7 +1031,7 @@ function planBackupRestore(b, existing, current, draft) {
     // Keep the local completed match and its defaults unless restoring into an empty app
     // or explicitly recovering an unfinished match. Completed incoming matches are archived.
     const nextState=incomingActive || current.startTime===null ? b.currentState : current;
-    return {additions,nextState,nextDraft:draft??b.draft};
+    return {additions,nextState,nextDraft:draft??b.draft,nextLocations:mergeLocations(locations,b.savedLocations??[])};
 }
 function readBackupStores() {
     return new Promise((resolve,reject)=>{
@@ -988,7 +1072,7 @@ async function createFullBackup() {
         if(!fishingDB)await openFishingDB();
         const stores=await readBackupStores();
         const backup=validateBackup({format:"ProMatchClickerBackup",version:1,generatedAt:Date.now(),
-            currentState:state,draft:preparedMatch,...stores});
+            currentState:state,draft:preparedMatch,savedLocations,...stores});
         const content=JSON.stringify(backup,null,2);
         const blob=new Blob([content],{type:"application/json"});
         if(blob.size>BACKUP_LIMIT)throw Error("Backup exceeds 25 MB limit");
@@ -1009,10 +1093,10 @@ async function restoreFullBackup(file) {
         if(!confirm("Import this backup? Existing history will not be overwritten. Conflicting records stop the import."))return;
         if(!fishingDB)await openFishingDB();
         const plan=await mergeBackupStores(backup,state,preparedMatch);
-        const previous=state,previousDraft=preparedMatch;
-        state=plan.nextState;preparedMatch=plan.nextDraft;
+        const previous=state,previousDraft=preparedMatch,previousLocations=savedLocations;
+        state=plan.nextState;preparedMatch=plan.nextDraft;savedLocations=plan.nextLocations;
         if(!saveState(false)) {
-            state=previous;preparedMatch=previousDraft;
+            state=previous;preparedMatch=previousDraft;savedLocations=previousLocations;
             throw Error("History import committed, but local match/draft could not be saved. Existing local state retained. Keep the backup and retry after storage recovers.");
         }
         archivePending=false;
@@ -1085,7 +1169,12 @@ setupWeightLongPress("silver");
 function openSetup() {
     if (matchActive() || storageBusy || loadFailed || startupRecoveryPending) return;
     const p = preparedMatch || {type:"test",venue:"",lake:"",peg:"",duration:MATCH_DURATION,carpAverage:state.carpAverage,silverAverage:state.silverAverage,clarity:null};
-    for (const key of ["type","venue","lake","peg"]) $("setup-"+key).value=p[key];
+    $("setup-type").value=p.type;
+    $("setup-peg").value=p.peg;
+    fillLocationChoice("venue",savedLocations.map(v=>v.venue),p.venue);
+    refreshLakeChoices(p.lake);
+    $("setup-water-temp").value=p.waterTempC??"";
+    $("setup-remember-location").checked=true;
     $("setup-duration").value=p.duration/3600000;
     $("setup-carp").value=Math.max(1,Math.round(p.carpAverage*16));
     $("setup-silver").value=Math.max(1,Math.round(p.silverAverage*16));
@@ -1095,10 +1184,13 @@ function openSetup() {
 $("setup-form").addEventListener("submit",event=>{
     event.preventDefault();
     if (matchActive() || storageBusy || loadFailed || startupRecoveryPending) return;
-    const draft={type:$("setup-type").value,venue:$("setup-venue").value.trim(),lake:$("setup-lake").value.trim(),peg:$("setup-peg").value.trim(),duration:Number($("setup-duration").value)*3600000,carpAverage:Number($("setup-carp").value)/16,silverAverage:Number($("setup-silver").value)/16,clarity:$("setup-clarity").value===""?null:Number($("setup-clarity").value)};
-    if (savePreparedMatch(draft)) $("setup-dialog").close();
+    const draft={type:$("setup-type").value,venue:readLocationChoice("venue"),lake:readLocationChoice("lake"),peg:$("setup-peg").value.trim(),duration:Number($("setup-duration").value)*3600000,carpAverage:Number($("setup-carp").value)/16,silverAverage:Number($("setup-silver").value)/16,clarity:$("setup-clarity").value===""?null:Number($("setup-clarity").value),waterTempC:$("setup-water-temp").value===""?null:Number($("setup-water-temp").value)};
+    if (savePreparedMatch(draft,$("setup-remember-location").checked)) $("setup-dialog").close();
     else alert("Setup not saved. Your previous preparation is retained. Please retry.");
 });
+$("setup-venue").addEventListener("change",()=>{showNewLocation("venue");refreshLakeChoices();});
+$("setup-venue-new").addEventListener("input",()=>refreshLakeChoices());
+$("setup-lake").addEventListener("change",()=>showNewLocation("lake"));
 $("cancel-setup").addEventListener("click",()=>$("setup-dialog").close());
 $("edit-setup").addEventListener("click",openSetup);
 $("settings-button").addEventListener("click",()=>$("settings-dialog").showModal());
