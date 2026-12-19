@@ -3,10 +3,10 @@ const MATCH_DURATION = 5 * 60 * 60 * 1000;
 
 const $ = id => document.getElementById(id);
 
-const FACTORY_PREFS=Object.freeze({carpOz:32,silverOz:2,ffiCold:7,ffiWarm:10,ffiLow:7,ffiHigh:30,fdiLow:1000,fdiMidLow:1010,fdiMidHigh:1020,fdiHigh:1030,manualPressure:false});
+const FACTORY_PREFS=Object.freeze({carpOz:32,silverOz:2,ffiCold:7,ffiWarm:10,ffiLow:7,ffiHigh:30,fdiLow:1000,fdiMidLow:1010,fdiMidHigh:1020,fdiHigh:1030,manualPressure:false,weatherModel:"ukmo_seamless",weatherMode:"forecast"});
 let preferences={...FACTORY_PREFS};
 function validPreferences(p){
-    if(!p||typeof p!=="object"||Array.isArray(p)||Object.keys(p).length!==Object.keys(FACTORY_PREFS).length||typeof p.manualPressure!=="boolean")return false;
+    if(!p||typeof p!=="object"||Array.isArray(p)||Object.keys(p).some(k=>!Object.hasOwn(FACTORY_PREFS,k))||typeof p.manualPressure!=="boolean"||!Object.hasOwn(WX_MODELS,p.weatherModel??"ukmo_seamless")||!WX_MODES.includes(p.weatherMode??"forecast"))return false;
     const inRange=(v,min,max,step)=>Number.isFinite(v)&&v>=min&&v<=max&&Math.abs(v/step-Math.round(v/step))<1e-7;
     return ["carpOz","silverOz"].every(k=>inRange(p[k],1,1600,1))&&
         ["ffiCold","ffiWarm","ffiLow","ffiHigh"].every(k=>inRange(p[k],0,35,0.5))&&p.ffiCold<p.ffiWarm&&p.ffiLow<p.ffiHigh&&
@@ -38,6 +38,7 @@ function renderPreferences(){
         }
     }
     $("manual-pressure-enabled").checked=preferences.manualPressure;
+    $("wx-primary").value=preferences.weatherModel??"ukmo_seamless";$("wx-default-mode").value=preferences.weatherMode??"forecast";
     $("manual-pressure-enabled").disabled=storageBusy||loadFailed||startupRecoveryPending;
     for(const id of ["reset-fish-defaults","reset-scales"])$(id).disabled=storageBusy||loadFailed||startupRecoveryPending;
 }
@@ -45,64 +46,19 @@ function applyPreferences(next){
     if(storageBusy||loadFailed||startupRecoveryPending||!validPreferences(next))return false;
     const previous=preferences;preferences=next;
     if(!saveState()){preferences=previous;renderPreferences();return false;}
-    if(!preferences.manualPressure){weatherPreview.pressure=null;weatherDraft.pressure=null;}
-    renderPreferences();updateWeatherPreview();return true;
+    
+    renderPreferences();wxRender();return true;
 }
 function bindPreferences(){
     for(const spec of PREF_STEPS)for(const [suffix,direction] of [["minus",-1],["plus",1]])$(spec[0]+"-"+suffix).addEventListener("click",()=>applyPreferences(preferenceCandidate(spec,direction)));
     $("reset-fish-defaults").addEventListener("click",()=>applyPreferences({...preferences,carpOz:32,silverOz:2}));
-    $("reset-scales").addEventListener("click",()=>applyPreferences({...FACTORY_PREFS,carpOz:preferences.carpOz,silverOz:preferences.silverOz,manualPressure:preferences.manualPressure}));
+    $("reset-scales").addEventListener("click",()=>applyPreferences({...FACTORY_PREFS,carpOz:preferences.carpOz,silverOz:preferences.silverOz,manualPressure:preferences.manualPressure,weatherModel:preferences.weatherModel??"ukmo_seamless",weatherMode:preferences.weatherMode??"forecast"}));
     $("manual-pressure-enabled").addEventListener("change",()=>{if(!applyPreferences({...preferences,manualPressure:$("manual-pressure-enabled").checked}))renderPreferences();});
 }
-const SAMPLE_WEATHER=Object.freeze({pressure:1026,air:8.4,water:7.6});
-let weatherPreview={pressure:null,air:null,water:null},weatherDraft={...weatherPreview},weatherPreviewActive=false;
 const WEATHER_STEPS=[["pressure",925.6,1053.6," hPa"],["air",-10,40,"°C"],["water",-10,40,"°C"]];
 function weatherIndication(pressure,water,p=preferences){
     return {depth:pressure>=p.fdiMidHigh?"Shallow":"Bottom",depthColor:pressure<p.fdiLow||pressure>p.fdiHigh?"#ef4444":pressure>=p.fdiMidLow&&pressure<p.fdiMidHigh?"#f59e0b":"#4ade80",feedingColor:water<p.ffiLow||water>p.ffiHigh?"#ef4444":"#4ade80",temperatureBand:water<p.ffiCold?"Difficult":water<p.ffiWarm?"Transitional":"Warmer"};
 }
-function updateWeatherPreview(){
-    const pressure=(preferences.manualPressure?weatherPreview.pressure:null)??SAMPLE_WEATHER.pressure;
-    const air=weatherPreview.air??SAMPLE_WEATHER.air,water=weatherPreview.water??SAMPLE_WEATHER.water;
-    $("pressure-reading").textContent=weatherPreviewActive?"P "+pressure.toFixed(1)+" hPa":"P -- hPa";
-    $("air-reading").textContent=weatherPreviewActive?"A "+air.toFixed(1)+" °C":"A -- °C";
-    $("water-reading").textContent=weatherPreviewActive?"W "+water.toFixed(1)+" °C":"W -- °C";
-    $("weather-test-label").hidden=!weatherPreviewActive;
-    const result=weatherIndication(pressure,water);
-    $("ffi-preview").style.color=weatherPreviewActive?result.feedingColor:"#4ade80";
-    $("fdi-preview").style.color=weatherPreviewActive?result.depthColor:"#4ade80";
-    $("fdi-preview").textContent=weatherPreviewActive?result.depth:"Shallow";
-    $("ffi-preview").title=weatherPreviewActive?"Fixed example percentage; "+result.temperatureBand+" water temperature band":"Fixed example percentage";
-}
-function renderWeatherDraft(){
-    for(const [key,min,max,unit] of WEATHER_STEPS){
-        const disabled=key==="pressure"&&!preferences.manualPressure,v=weatherDraft[key],id="weather-"+key;
-        $(id+"-value").textContent=v===null?"—":v.toFixed(1)+unit;
-        $(id+"-value").classList.toggle("pm-disabled",disabled);
-        $(id+"-minus").disabled=disabled||v!==null&&v<=min;
-        $(id+"-plus").disabled=disabled||v!==null&&v>=max;
-        $(id+"-clear").disabled=disabled||v===null;
-    }
-    $("manual-pressure-status").textContent=preferences.manualPressure?"Manual sea-level pressure preview enabled.":"Manual pressure disabled in Settings.";
-}
-function adjustWeatherDraft(key,direction){
-    const spec=WEATHER_STEPS.find(s=>s[0]===key);
-    if(!spec||key==="pressure"&&!preferences.manualPressure)return false;
-    const [,min,max]=spec,v=weatherDraft[key];
-    weatherDraft[key]=v===null?SAMPLE_WEATHER[key]:Math.round(Math.max(min,Math.min(max,v+direction*0.1))*10)/10;
-    renderWeatherDraft();return true;
-}
-function bindWeatherPreview(){
-    $("weather-panel").addEventListener("click",()=>{weatherDraft={...weatherPreview};if(!preferences.manualPressure)weatherDraft.pressure=null;renderWeatherDraft();$("weather-dialog").showModal();});
-    for(const [key] of WEATHER_STEPS){
-        for(const [suffix,direction] of [["minus",-1],["plus",1]])$("weather-"+key+"-"+suffix).addEventListener("click",()=>adjustWeatherDraft(key,direction));
-        $("weather-"+key+"-clear").addEventListener("click",()=>{weatherDraft[key]=null;renderWeatherDraft();});
-    }
-    $("weather-save").addEventListener("click",()=>{weatherPreview={...weatherDraft,pressure:preferences.manualPressure?weatherDraft.pressure:null};weatherPreviewActive=true;updateWeatherPreview();$("weather-dialog").close();});
-    $("weather-cancel").addEventListener("click",()=>$("weather-dialog").close());
-    $("weather-reset").addEventListener("click",()=>{weatherPreview={pressure:null,air:null,water:null};weatherDraft={...weatherPreview};weatherPreviewActive=false;updateWeatherPreview();$("weather-dialog").close();});
-}
-
-
 function newMatch() {
     return {
         startTime: null,
@@ -139,7 +95,7 @@ function validSavedLocations(list) {
     const names=new Set();
     for (const entry of list) {
         if (!entry || typeof entry.venue!=="string" || !entry.venue.trim() || entry.venue.length>120 ||
-            !Array.isArray(entry.lakes) || names.has(locationKey(entry.venue))) return false;
+            !Array.isArray(entry.lakes) || !wxLocationValid(entry) || names.has(locationKey(entry.venue))) return false;
         names.add(locationKey(entry.venue));
         const lakes=new Set();
         for (const lake of entry.lakes) {
@@ -150,12 +106,12 @@ function validSavedLocations(list) {
     return true;
 }
 function mergeLocations(base, extra) {
-    const result=base.map(v=>({venue:v.venue,lakes:[...v.lakes]}));
+    const result=base.map(v=>({...v,lakes:[...v.lakes]}));
     for (const item of extra) {
         const venue=item.venue.trim();
         if (!venue) continue;
         let entry=result.find(v=>locationKey(v.venue)===locationKey(venue));
-        if (!entry) {entry={venue,lakes:[]};result.push(entry);}
+        if (!entry) {entry={...item,venue,lakes:[]};result.push(entry);} else {if(item.postcode&&!entry.postcode)entry.postcode=item.postcode;if(item.coords&&!entry.coords)entry.coords=item.coords;if(item.lakeCoords)entry.lakeCoords=[...(entry.lakeCoords??[]),...item.lakeCoords.filter(l=>!(entry.lakeCoords??[]).some(x=>locationKey(x.lake)===locationKey(l.lake)))];}
         for (const raw of item.lakes) {
             const lake=raw.trim();
             if (lake && !entry.lakes.some(v=>locationKey(v)===locationKey(lake))) entry.lakes.push(lake);
@@ -345,7 +301,7 @@ function recordRecast(){
     if(!canRecast())return false;
     const time=Date.now();
     const actionOrder=nextActionOrder();
-    (state.recasts??=[]).push({time,kind:state.recastStartedAt==null?"Cast":"Recast",hookBait:currentHookBait(),method:currentMethod(),actionOrder,previousAnchor:state.recastStartedAt??null,previousAnchorOrder:state.recastAnchorOrder??null});
+    (state.recasts??=[]).push({time,kind:state.recastStartedAt==null?"Cast":"Recast",hookBait:currentHookBait(),method:currentMethod(),actionOrder,previousAnchor:state.recastStartedAt??null,previousAnchorOrder:state.recastAnchorOrder??null,weather:wxSnapshot(time)});
     state.recastStartedAt=time;
     state.recastAnchorOrder=actionOrder;
     saveState();updateDisplay();return true;
@@ -507,7 +463,7 @@ function validPreparedMatch(p) {
         Number.isSafeInteger(p.duration) && p.duration > 0 && p.duration % (p.type==="test"?60000:1800000) === 0 &&
         ["carpAverage","silverAverage"].every(k => Number.isFinite(p[k]) && Number.isInteger(p[k]*16) && p[k]*16 >= 1 && p[k]*16 <= 1600) &&
         (p.clarity === null || Number.isInteger(p.clarity) && p.clarity >= 1 && p.clarity <= 10) &&
-        validStartTemperature(p.waterTempC) && validStartTemperature(p.airTempC) &&
+        validStartTemperature(p.waterTempC) && validStartTemperature(p.airTempC) && wxDateValid(p.matchDate) && wxLocationValid(p) && wxValid(p.weather) &&
         (!Object.hasOwn(p,"keepnetLimitLb")||Number.isSafeInteger(p.keepnetLimitLb)&&p.keepnetLimitLb>=5&&p.keepnetLimitLb%5===0) &&
         ["hookBaits","feedBaits"].every(k=>!Object.hasOwn(p,k)||validBaitList(p[k]))&&(!Object.hasOwn(p,"methods")||validMethods(p.methods));
 }
@@ -519,8 +475,10 @@ function pegReady(p) {
 function savePreparedMatch(p, remember=true) {
     if (matchActive() || storageBusy || loadFailed || startupRecoveryPending || !validPreparedMatch(p)) return false;
     const previous = preparedMatch, previousLocations=savedLocations;
-    preparedMatch = {...p};
-    if (remember && p.venue.trim()) savedLocations=mergeLocations(savedLocations,[{venue:p.venue,lakes:p.lake.trim()?[p.lake]:[]}]);
+    preparedMatch = {...p,rememberLocation:remember};
+    const same=previous&&locationKey(previous.venue)===locationKey(p.venue)&&locationKey(previous.lake)===locationKey(p.lake)&&wxPostcode(previous.postcode)===wxPostcode(p.postcode);
+    preparedMatch.weather=same&&previous.weather?previous.weather:wxNew(p);
+    if (remember && p.venue.trim()) {savedLocations=mergeLocations(savedLocations,[{venue:p.venue,lakes:p.lake.trim()?[p.lake]:[],postcode:wxPostcode(p.postcode)}]);savedLocations=savedLocations.map(v=>locationKey(v.venue)===locationKey(p.venue)&&wxPostcode(v.postcode)!==wxPostcode(p.postcode)?{venue:v.venue,lakes:v.lakes,postcode:wxPostcode(p.postcode)}:v);}
     if (!saveState()) {
         preparedMatch = previous;
         savedLocations = previousLocations;
@@ -568,7 +526,7 @@ function canRecordIndication(key) {
 }
 function addIndication(key) {
     if(!canRecordIndication(key))return;
-    (state[key]??=[]).push({time:Date.now(),hookBait:currentHookBait(),method:currentMethod(),actionOrder:nextActionOrder()});
+    (state[key]??=[]).push({time:Date.now(),hookBait:currentHookBait(),method:currentMethod(),actionOrder:nextActionOrder(),weather:wxSnapshot()});
     saveState();
     updateDisplay();
 }
@@ -621,10 +579,10 @@ function loadState() {
             savedLocations=locations;
             if(!validMethods(methods))throw Error("Invalid saved methods");
             savedMethods=mergeMethods(DEFAULT_METHODS,methods);
-            if(validPreferences(prefs))preferences={...prefs};
+            if(validPreferences(prefs))preferences={...FACTORY_PREFS,...prefs};
             else console.warn("Invalid preferences; factory defaults used without changing match data.");
             if (draft !== null && !validPreparedMatch(draft)) throw new Error("Invalid saved draft");
-            if (!validIndications(savedState)||!validBaitState(savedState)||!validMethodState(savedState)||!validRecastState(savedState)||!validActionState(savedState)) throw Error("Invalid saved event data");
+            if (!wxValid(savedState.weather)||!validIndications(savedState)||!validBaitState(savedState)||!validMethodState(savedState)||!validRecastState(savedState)||!validActionState(savedState)) throw Error("Invalid saved event data");
             state = savedState;
             if(matchActive()&&state.recastStartedAt!=null&&state.recastAnchorOrder==null&&!recastList(state).some(e=>e.time===state.recastStartedAt)){state.recastStartedAt=null;state.recastAnchorOrder=null;}
             preparedMatch = draft;
@@ -819,6 +777,8 @@ function updateTimer() {
 }
 
 function updateDisplay() {
+    wxRender();
+    $("export-weather").disabled=matchActive()||storageBusy||state.endTime===null;$("export-all-weather").disabled=matchActive()||storageBusy;
            $("carp-average").textContent =
         formatWeight(
             state.carpNextWeight ?? state.carpAverage
@@ -1014,9 +974,10 @@ async function startMatch() {
             state.duration = preparedMatch.duration;
             state.carpAverage = preparedMatch.carpAverage;
             state.silverAverage = preparedMatch.silverAverage;
-            state.matchSetup = {...preparedMatch,keepnetLimitLb:preparedMatch.keepnetLimitLb??DEFAULT_KEEPNET_LIMIT};
+            const {weather,...setup}=preparedMatch;state.matchSetup={...setup,keepnetLimitLb:preparedMatch.keepnetLimitLb??DEFAULT_KEEPNET_LIMIT};state.weather=weather??wxNew(setup);
         }
         state.startTime = Date.now();
+        if(state.weather){const m=wxManual(state.weather);if(state.matchSetup.airTempC!=null||state.matchSetup.waterTempC!=null){const at=state.startTime;state.weather={...state.weather,manual:[...state.weather.manual,{at,pressure:m.pressure??null,pressureAt:m.pressureAt??null,air:state.matchSetup.airTempC??m.air??null,airAt:state.matchSetup.airTempC!=null?at:m.airAt??null,water:state.matchSetup.waterTempC??m.water??null,waterAt:state.matchSetup.waterTempC!=null?at:m.waterAt??null}]};}}
         preparedMatch = null;
         if (!saveState()) {
             state = previous;
@@ -1025,6 +986,7 @@ async function startMatch() {
         }
         requestWakeLock();
         noteScreenActivity();
+        setTimeout(wxStart,0);
     } catch (error) {
         archivePending = state.endTime !== null;
         console.error("Match protection error:", error);
@@ -1047,7 +1009,7 @@ function addCatch(category) {
     state[category].push({
         time: Date.now(),
         weightOz: weightOz,
-        hookBait:currentHookBait(),method:currentMethod(),actionOrder:nextActionOrder()
+        hookBait:currentHookBait(),method:currentMethod(),actionOrder:nextActionOrder(),weather:wxSnapshot()
     });
 
     // Reset next fish weight to the default average
@@ -1095,13 +1057,13 @@ function exportCSV(emergency = false) {
 
     const events=matchEvents(state);
     const common=[new Date(state.startTime).toISOString(),state.endTime!==null?new Date(state.endTime).toISOString():""];
-    const rows=[["Match_Start","Match_End","Catch_Number","Catch_Timestamp","Category","Estimated_Weight_lb","Elapsed_Seconds",...MATCH_SETUP_COLUMNS,"Record_Type",...INDICATION_CSV_COLUMNS,...BAIT_CSV_COLUMNS].join(",")];
+    const rows=[["Match_Start","Match_End","Catch_Number","Catch_Timestamp","Category","Estimated_Weight_lb","Elapsed_Seconds",...MATCH_SETUP_COLUMNS,"Record_Type",...INDICATION_CSV_COLUMNS,...BAIT_CSV_COLUMNS,...WX_EVENT_COLUMNS].join(",")];
     let catchNumber=0;
     events.forEach((event,index)=>{
         const caught=event.type==="Catch";
-        rows.push([...common,caught?++catchNumber:"",caught?new Date(event.time).toISOString():"",event.category??"",caught?event.weightOz/16:"",Math.floor((event.time-state.startTime)/1000),...matchSetupCSV(state),event.type,...indicationCSV(state,event,index+1),...baitCSV(state,event)].join(","));
+        rows.push([...common,caught?++catchNumber:"",caught?new Date(event.time).toISOString():"",event.category??"",caught?event.weightOz/16:"",Math.floor((event.time-state.startTime)/1000),...matchSetupCSV(state),event.type,...indicationCSV(state,event,index+1),...baitCSV(state,event),...wxEventCSV(event)].join(","));
     });
-    if(!events.length)rows.push([...common,"","","","","",...matchSetupCSV(state),"Match_Summary",...indicationCSV(state),...baitCSV(state)].join(","));
+    if(!events.length)rows.push([...common,"","","","","",...matchSetupCSV(state),"Match_Summary",...indicationCSV(state),...baitCSV(state),...wxEventCSV(null)].join(","));
 
     const blob = new Blob(
         [rows.join("\r\n")],
@@ -1163,7 +1125,7 @@ async function exportAllMatches() {
             "Record_Type",
             ...MATCH_SETUP_COLUMNS,
             ...INDICATION_CSV_COLUMNS,
-            ...BAIT_CSV_COLUMNS
+            ...BAIT_CSV_COLUMNS,...WX_EVENT_COLUMNS
         ].join(",")];
 
         matches.forEach(match => {
@@ -1172,11 +1134,11 @@ async function exportAllMatches() {
             const totalFish=match.carp.length+match.silver.length;
             const totalOz=[...match.carp,...match.silver].reduce((total,fish)=>total+fish.weightOz,0);
             const common=[match.matchId,new Date(match.startTime).toISOString(),new Date(match.endTime).toISOString(),Math.floor((match.endTime-match.startTime)/1000)];
-            rows.push([...common,"","","","","","",totalFish,totalOz/16,"Match_Summary",...matchSetupCSV(match),...indicationCSV(match),...baitCSV(match)].join(","));
+            rows.push([...common,"","","","","","",totalFish,totalOz/16,"Match_Summary",...matchSetupCSV(match),...indicationCSV(match),...baitCSV(match),...wxEventCSV(null)].join(","));
             let catchNumber=0;
             events.forEach((event,index)=>{
                 const caught=event.type==="Catch";
-                rows.push([...common,caught?++catchNumber:"",caught?new Date(event.time).toISOString():"",event.category??"",caught?event.weightOz/16:"",caught?event.weightOz:"",Math.floor((event.time-match.startTime)/1000),totalFish,totalOz/16,event.type,...matchSetupCSV(match),...indicationCSV(match,event,index+1),...baitCSV(match,event)].join(","));
+                rows.push([...common,caught?++catchNumber:"",caught?new Date(event.time).toISOString():"",event.category??"",caught?event.weightOz/16:"",caught?event.weightOz:"",Math.floor((event.time-match.startTime)/1000),totalFish,totalOz/16,event.type,...matchSetupCSV(match),...indicationCSV(match,event,index+1),...baitCSV(match,event),...wxEventCSV(event)].join(","));
             });
         });
 
@@ -1461,6 +1423,7 @@ function validBackupState(m) {
     if (!["carpAverage","silverAverage"].every(k=>Number.isFinite(m[k]) && m[k]>0)) return false;
     if (!["carpNextWeight","silverNextWeight"].every(k=>m[k]===null || Number.isFinite(m[k]) && m[k]>0)) return false;
     if (m.matchSetup !== undefined && !validPreparedMatch(m.matchSetup)) return false;
+    if(!wxValid(m.weather))return false;
     return validIndications(m) && validBaitState(m) && validMethodState(m) && validRecastState(m) && validActionState(m) && ["carp","silver"].every(k=>Array.isArray(m[k]) && (m.startTime!==null || m[k].length===0) &&
         m[k].every(f=>f && validTime(f.time) && Number.isSafeInteger(f.weightOz) && f.weightOz>0));
 }
@@ -1586,15 +1549,15 @@ async function restoreFullBackup(file) {
         if(!fishingDB)await openFishingDB();
         const plan=await mergeBackupStores(backup,state,preparedMatch);
         const previous=state,previousDraft=preparedMatch,previousLocations=savedLocations,previousMethods=savedMethods,previousPreferences=preferences;
-        if(backup.preferences!==undefined)preferences={...backup.preferences};
+        if(backup.preferences!==undefined)preferences={...FACTORY_PREFS,...backup.preferences};
         state=plan.nextState;preparedMatch=plan.nextDraft;savedLocations=plan.nextLocations;savedMethods=plan.nextMethods;
         if(!saveState(false)) {
             state=previous;preparedMatch=previousDraft;savedLocations=previousLocations;savedMethods=previousMethods;preferences=previousPreferences;
             throw Error("History import committed, but local match/draft could not be saved. Existing local state retained. Keep the backup and retry after storage recovers.");
         }
         archivePending=false;
-        if(!preferences.manualPressure){weatherPreview.pressure=null;weatherDraft.pressure=null;}
-        renderPreferences();updateWeatherPreview();
+        
+        renderPreferences();wxRender();
         await updateDatabaseStatus();
         $("backup-status").textContent="Restore complete. "+plan.additions.matches.length+" history records added; existing records retained.";
         if(matchActive()) {
@@ -1622,7 +1585,7 @@ recoverStartup()
     })
     .finally(() => {
         setStorageBusy(false);
-        if (matchActive() && !startupRecoveryPending && !loadFailed) showResumeMatch();
+        if (matchActive() && !startupRecoveryPending && !loadFailed) {showResumeMatch();wxRefresh(state,true);}
         else requestWakeLock();
     });
 $("start-match").addEventListener("click", startMatch);
@@ -1679,6 +1642,8 @@ function openSetup() {
     setSetupValue("peg",p.peg===""?null:p.peg);
     fillLocationChoice("venue",savedLocations.map(v=>v.venue),p.venue);
     refreshLakeChoices(p.lake);
+    $("setup-postcode").value=p.postcode??savedLocations.find(v=>locationKey(v.venue)===locationKey(p.venue))?.postcode??"";
+    $("setup-date").value=p.matchDate??new Date().toISOString().slice(0,10);
     $("setup-remember-location").checked=true;
     setSetupValue("duration",p.duration/60000);
     setSetupValue("keepnet-limit",p.keepnetLimitLb??DEFAULT_KEEPNET_LIMIT);
@@ -1696,16 +1661,16 @@ function openSetup() {
 }
 bindSetupControls();
 bindAutoReturn();
-bindPreferences();bindWeatherPreview();updateWeatherPreview();
+bindPreferences();wxBind();wxRender();
 $("setup-type").addEventListener("change",()=>{const v=Number($("setup-duration").value),cfg=setupConfig("duration");setSetupValue("duration",Math.max(cfg.min,Math.ceil(v/cfg.step)*cfg.step));});
 $("setup-form").addEventListener("submit",event=>{
     event.preventDefault();
     if (matchActive() || storageBusy || loadFailed || startupRecoveryPending) return;
-    const draft={type:$("setup-type").value,venue:readLocationChoice("venue"),lake:readLocationChoice("lake"),peg:$("setup-peg").value.trim(),duration:Number($("setup-duration").value)*60000,carpAverage:Number($("setup-carp").value)/16,silverAverage:Number($("setup-silver").value)/16,clarity:$("setup-clarity").value===""?null:Number($("setup-clarity").value),waterTempC:$("setup-water-temp").value===""?null:Number($("setup-water-temp").value),airTempC:$("setup-air-temp").value===""?null:Number($("setup-air-temp").value),hookBaits:readBaitChoices("hookBaits"),feedBaits:readBaitChoices("feedBaits"),methods:readBaitChoices("methods"),keepnetLimitLb:Number($("setup-keepnet-limit").value)};
-    if (savePreparedMatch(draft,$("setup-remember-location").checked)) $("setup-dialog").close();
+    const draft={postcode:wxPostcode($("setup-postcode").value),matchDate:$("setup-date").value,type:$("setup-type").value,venue:readLocationChoice("venue"),lake:readLocationChoice("lake"),peg:$("setup-peg").value.trim(),duration:Number($("setup-duration").value)*60000,carpAverage:Number($("setup-carp").value)/16,silverAverage:Number($("setup-silver").value)/16,clarity:$("setup-clarity").value===""?null:Number($("setup-clarity").value),waterTempC:$("setup-water-temp").value===""?null:Number($("setup-water-temp").value),airTempC:$("setup-air-temp").value===""?null:Number($("setup-air-temp").value),hookBaits:readBaitChoices("hookBaits"),feedBaits:readBaitChoices("feedBaits"),methods:readBaitChoices("methods"),keepnetLimitLb:Number($("setup-keepnet-limit").value)};
+    if (savePreparedMatch(draft,$("setup-remember-location").checked)) {$("setup-dialog").close();wxRefresh(preparedMatch,true);}
     else alert("Setup not saved. Your previous preparation is retained. Please retry.");
 });
-$("setup-venue").addEventListener("change",()=>{showNewLocation("venue");refreshLakeChoices();recallVenueBaits();});
+$("setup-venue").addEventListener("change",()=>{showNewLocation("venue");$("setup-postcode").value=savedLocations.find(v=>locationKey(v.venue)===locationKey(readLocationChoice("venue")))?.postcode??"";refreshLakeChoices();recallVenueBaits();});
 $("setup-venue-new").addEventListener("input",()=>{refreshLakeChoices();++baitRecallGeneration;});
 $("setup-venue-new").addEventListener("change",recallVenueBaits);
 $("setup-lake").addEventListener("change",()=>{showNewLocation("lake");recallVenueBaits();});

@@ -1,4 +1,4 @@
-const CACHE_NAME = "PMCDEV-v0.2.5-r9";
+const CACHE_NAME = "PMCDEV-v0.2.5-r10";
 
 const APP_FILES = [
     "./",
@@ -6,6 +6,7 @@ const APP_FILES = [
     "./style.css",
     "./database.js",
     "./app.js",
+    "./weather.js",
     "./manifest.json",
     "./dev-icon.svg"
 ];
