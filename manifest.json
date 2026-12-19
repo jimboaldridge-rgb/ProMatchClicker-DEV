@@ -3,7 +3,7 @@
   "name": "ProMatchClicker DEV",
   "short_name": "PMC DEV",
   "description": "Offline match fishing clicker, weight tracker and performance analysis app.",
-  "version": "0.2.4.1",
+  "version": "0.2.5",
   "lang": "en-GB",
   "start_url": "./index.html",
   "scope": "./",

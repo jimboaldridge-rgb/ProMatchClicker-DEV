@@ -20,6 +20,29 @@ function newMatch() {
     };
 }
 let state = newMatch();
+let preparedMatch = null;
+
+function validPreparedMatch(p) {
+    return p !== null && typeof p === "object" &&
+        ["competition","practice","test"].includes(p.type) &&
+        ["venue","lake","peg"].every(k => typeof p[k] === "string" && p[k].length <= (k === "peg" ? 30 : 120)) &&
+        Number.isInteger(p.duration) && p.duration >= 3600000 && p.duration <= 43200000 && p.duration % 1800000 === 0 &&
+        ["carpAverage","silverAverage"].every(k => Number.isFinite(p[k]) && Number.isInteger(p[k]*16) && p[k]*16 >= 1 && p[k]*16 <= 1600) &&
+        (p.clarity === null || Number.isInteger(p.clarity) && p.clarity >= 1 && p.clarity <= 10);
+}
+
+function savePreparedMatch(p) {
+    if (matchActive() || storageBusy || loadFailed || startupRecoveryPending || !validPreparedMatch(p)) return false;
+    const previous = preparedMatch;
+    preparedMatch = {...p};
+    if (!saveState()) {
+        preparedMatch = previous;
+        updateDisplay();
+        return false;
+    }
+    updateDisplay();
+    return true;
+}
 let wakeLock = null;
 let storageBusy = false;
 let archivePending = false;
@@ -47,7 +70,10 @@ function loadState() {
         const saved = localStorage.getItem(STORAGE_KEY);
 
         if (saved) {
-            state = JSON.parse(saved);
+            const {preparedMatch: draft = null, ...savedState} = JSON.parse(saved);
+            if (draft !== null && !validPreparedMatch(draft)) throw new Error("Invalid saved draft");
+            state = savedState;
+            preparedMatch = draft;
             // Restore temporary weight fields for older saved matches
             state.carpNextWeight = state.carpNextWeight ?? null;
             state.silverNextWeight = state.silverNextWeight ?? null;
@@ -74,6 +100,7 @@ function loadState() {
 
     } catch (error) {
         state = newMatch();
+        preparedMatch = null;
         loadFailed = true;
         alert("Unable to load saved match data. Existing storage will not be overwritten.");
     }
@@ -85,7 +112,7 @@ function saveState(notify = true) {
     try {
         localStorage.setItem(
             STORAGE_KEY,
-            JSON.stringify(state)
+            JSON.stringify({...state, preparedMatch})
         );
         localSaveFailed = false;
         return true;
@@ -264,7 +291,15 @@ const silverWeight = totalWeight(state.silver);
     $("undo-silver").disabled =
         !matchActive() || storageBusy || loadFailed || startupRecoveryPending || silverCount === 0;
 
-    $("end-match").disabled = !matchActive() || storageBusy || loadFailed || startupRecoveryPending;
+    $("end-match").disabled = storageBusy || loadFailed || startupRecoveryPending;
+    $("end-match").textContent = matchActive() ? "End Match" : preparedMatch ? "Start Match" : "Pre-Match Setup";
+    $("end-match").style.backgroundColor = matchActive() ? "#b52c32" : preparedMatch ? "#218c4e" : "#286eb5";
+    $("edit-setup").hidden = matchActive() || !preparedMatch;
+    $("edit-setup").style.display = $("edit-setup").hidden ? "none" : "";
+    $("edit-setup").disabled = storageBusy || loadFailed || startupRecoveryPending;
+    $("settings-button").disabled = storageBusy;
+    if ($("create-backup")) $("create-backup").disabled = storageBusy || loadFailed || startupRecoveryPending;
+    if ($("restore-backup")) $("restore-backup").disabled = storageBusy || matchActive() || loadFailed || startupRecoveryPending || localSaveFailed;
 $("export-match").disabled =
     state.endTime === null || storageBusy;
 
@@ -355,7 +390,7 @@ async function releaseWakeLock() {
 }
 
 async function startMatch() {
-    if (matchActive() || storageBusy || loadFailed || startupRecoveryPending) return;
+    if (!preparedMatch || matchActive() || storageBusy || loadFailed || startupRecoveryPending) return;
     setStorageBusy(true);
     try {
         if (state.endTime !== null) {
@@ -363,15 +398,26 @@ async function startMatch() {
             if (!confirm("Previous match saved to history. Start a new match?")) return;
         }
         const previous = state;
+        const previousDraft = preparedMatch;
         state = newMatch();
         state.carpAverage = previous.carpAverage;
         state.silverAverage = previous.silverAverage;
+        if (preparedMatch) {
+            state.duration = preparedMatch.duration;
+            state.carpAverage = preparedMatch.carpAverage;
+            state.silverAverage = preparedMatch.silverAverage;
+            state.matchSetup = {...preparedMatch};
+        }
         state.startTime = Date.now();
+        preparedMatch = null;
         if (!saveState()) {
             state = previous;
+            preparedMatch = previousDraft;
             return;
         }
         requestWakeLock();
+        const started = state.startTime;
+        setTimeout(() => { if (matchActive() && state.startTime === started) window.scrollTo({top:0,behavior:"smooth"}); }, 2000);
     } catch (error) {
         archivePending = state.endTime !== null;
         console.error("Match protection error:", error);
@@ -812,6 +858,174 @@ function showResumeMatch() {
             updateDisplay();
         });
 }
+
+const BACKUP_STORES = ["matches","settings","exportQueue"];
+const BACKUP_LIMIT = 25 * 1024 * 1024;
+
+function jsonData(value, depth=0) {
+    if (depth > 50) return false;
+    if (value === null || typeof value === "string" || typeof value === "boolean") return true;
+    if (typeof value === "number") return Number.isFinite(value);
+    if (Array.isArray(value)) return value.every(v=>jsonData(v,depth+1));
+    return typeof value === "object" && Object.getPrototypeOf(value) === Object.prototype &&
+        Object.keys(value).every(k=>!["__proto__","constructor","prototype"].includes(k) && jsonData(value[k],depth+1));
+}
+function sameData(a,b) {
+    const canonical = v => Array.isArray(v) ? v.map(canonical) :
+        v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])) : v;
+    return JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
+}
+function validTime(t) {
+    return Number.isSafeInteger(t) && t >= 0 && t <= 8640000000000000;
+}
+function validBackupState(m) {
+    if (!m || !jsonData(m) || Array.isArray(m) || Object.hasOwn(m,"preparedMatch")) return false;
+    if (!(m.startTime === null || validTime(m.startTime)) || !(m.endTime === null || validTime(m.endTime))) return false;
+    if (m.endTime !== null && (m.startTime === null || m.endTime < m.startTime)) return false;
+    if (!Number.isSafeInteger(m.duration) || m.duration <= 0) return false;
+    if (!["carpAverage","silverAverage"].every(k=>Number.isFinite(m[k]) && m[k]>0)) return false;
+    if (!["carpNextWeight","silverNextWeight"].every(k=>m[k]===null || Number.isFinite(m[k]) && m[k]>0)) return false;
+    if (m.matchSetup !== undefined && !validPreparedMatch(m.matchSetup)) return false;
+    return ["carp","silver"].every(k=>Array.isArray(m[k]) && (m.startTime!==null || m[k].length===0) &&
+        m[k].every(f=>f && validTime(f.time) && Number.isSafeInteger(f.weightOz) && f.weightOz>0));
+}
+function archiveState(m) {
+    return {...m,matchId:new Date(m.startTime).toISOString(),archivedAt:Date.now(),dataVersion:1};
+}
+function validateBackup(b) {
+    if (!b || !jsonData(b) || b.format !== "ProMatchClickerBackup" || b.version !== 1 ||
+        !validTime(b.generatedAt) || !validBackupState(b.currentState) ||
+        !(b.draft === null || validPreparedMatch(b.draft))) throw Error("Invalid or unsupported backup format");
+    if (b.currentState.startTime !== null && b.currentState.endTime === null && b.draft !== null)
+        throw Error("Backup contains both an active match and a prepared draft");
+    for (const store of BACKUP_STORES) {
+        const rows=b[store], key=store==="settings"?"key":"matchId";
+        if (!Array.isArray(rows)) throw Error("Missing "+store);
+        const seen=new Set();
+        for (const row of rows) {
+            if (!row || typeof row[key]!=="string" || !row[key] || seen.has(row[key])) throw Error("Invalid or duplicate "+store+" key");
+            seen.add(row[key]);
+            if (store==="matches" && (!validBackupState(row) || row.endTime===null || row.matchId!==new Date(row.startTime).toISOString()))
+                throw Error("Invalid archived match");
+        }
+    }
+    return b;
+}
+function sameArchive(a,b) {
+    const {archivedAt:ignoredA,...x}=a, {archivedAt:ignoredB,...y}=b;
+    return sameData(x,y);
+}
+// Plan additions without overwriting any existing database record or prepared match.
+function planBackupRestore(b, existing, current, draft) {
+    validateBackup(b);
+    if (!validBackupState(current)) throw Error("Current state is invalid; restore stopped");
+    if (current.startTime!==null && current.endTime===null) throw Error("Finish the current match before restoring");
+    if (draft!==null && b.draft!==null && !sameData(draft,b.draft)) throw Error("Prepared match conflict; restore stopped");
+    const incomingActive=b.currentState.startTime!==null && b.currentState.endTime===null;
+    if (incomingActive && draft!==null) throw Error("Existing prepared match conflicts with restored active match");
+    const additions={matches:[],settings:[],exportQueue:[]};
+    for (const store of BACKUP_STORES) {
+        const key=store==="settings"?"key":"matchId";
+        const map=new Map(existing[store].map(row=>[row[key],row]));
+        const rows=[...b[store]];
+        if (store==="matches") {
+            if (current.endTime!==null) rows.push(archiveState(current));
+            if (b.currentState.endTime!==null) rows.push(archiveState(b.currentState));
+        }
+        for (const row of rows) {
+            if (map.has(row[key])) {
+                const equal=store==="matches"?sameArchive(map.get(row[key]),row):sameData(map.get(row[key]),row);
+                if (!equal) throw Error("Conflicting "+store+" record: "+row[key]);
+            } else {
+                additions[store].push(row);
+                map.set(row[key],row);
+            }
+        }
+        if (store==="matches" && incomingActive && map.has(new Date(b.currentState.startTime).toISOString()))
+            throw Error("Restored active match already exists as completed history");
+    }
+    // Keep the local completed match and its defaults unless restoring into an empty app
+    // or explicitly recovering an unfinished match. Completed incoming matches are archived.
+    const nextState=incomingActive || current.startTime===null ? b.currentState : current;
+    return {additions,nextState,nextDraft:draft??b.draft};
+}
+function readBackupStores() {
+    return new Promise((resolve,reject)=>{
+        const tx=fishingDB.transaction(BACKUP_STORES,"readonly"), result={};
+        tx.oncomplete=()=>resolve(result);
+        tx.onabort=tx.onerror=()=>reject(tx.error||Error("Database read failed"));
+        for(const name of BACKUP_STORES) {
+            const request=tx.objectStore(name).getAll();
+            request.onsuccess=()=>{result[name]=request.result;};
+        }
+    });
+}
+// Read and add within one transaction. A conflicting record aborts the entire DB import.
+function mergeBackupStores(b,current,draft) {
+    return new Promise((resolve,reject)=>{
+        const tx=fishingDB.transaction(BACKUP_STORES,"readwrite");
+        const existing={}; let pending=BACKUP_STORES.length, plan, failure;
+        tx.oncomplete=()=>resolve(plan);
+        tx.onabort=tx.onerror=()=>reject(failure||tx.error||Error("Database import failed"));
+        for(const name of BACKUP_STORES) {
+            const request=tx.objectStore(name).getAll();
+            request.onsuccess=()=>{
+                existing[name]=request.result;
+                if(--pending!==0)return;
+                try {
+                    plan=planBackupRestore(b,existing,current,draft);
+                    for(const store of BACKUP_STORES)
+                        for(const row of plan.additions[store]) tx.objectStore(store).add(row);
+                } catch(error) {failure=error;tx.abort();}
+            };
+        }
+    });
+}
+async function createFullBackup() {
+    if(storageBusy || loadFailed || startupRecoveryPending)return;
+    setStorageBusy(true);
+    try {
+        if(!fishingDB)await openFishingDB();
+        const stores=await readBackupStores();
+        const backup=validateBackup({format:"ProMatchClickerBackup",version:1,generatedAt:Date.now(),
+            currentState:state,draft:preparedMatch,...stores});
+        const content=JSON.stringify(backup,null,2);
+        const blob=new Blob([content],{type:"application/json"});
+        if(blob.size>BACKUP_LIMIT)throw Error("Backup exceeds 25 MB limit");
+        const url=URL.createObjectURL(blob),link=document.createElement("a");
+        link.href=url;link.download="ProMatchClicker_DEV_Backup_"+new Date(backup.generatedAt).toISOString().replace(/[:.]/g,"-")+".json";
+        document.body.appendChild(link);link.click();link.remove();
+        setTimeout(()=>URL.revokeObjectURL(url),1000);
+        $("backup-status").textContent="Backup generated "+new Date(backup.generatedAt).toLocaleString()+". Check that the JSON file was saved to Files or Downloads.";
+    } catch(error) {alert("Full backup not created: "+error.message);}
+    finally {setStorageBusy(false);}
+}
+async function restoreFullBackup(file) {
+    if(!file || storageBusy || matchActive() || loadFailed || startupRecoveryPending || localSaveFailed)return;
+    setStorageBusy(true);
+    try {
+        if(file.size>BACKUP_LIMIT)throw Error("Backup exceeds 25 MB limit");
+        const backup=validateBackup(JSON.parse(await file.text()));
+        if(!confirm("Import this backup? Existing history will not be overwritten. Conflicting records stop the import."))return;
+        if(!fishingDB)await openFishingDB();
+        const plan=await mergeBackupStores(backup,state,preparedMatch);
+        const previous=state,previousDraft=preparedMatch;
+        state=plan.nextState;preparedMatch=plan.nextDraft;
+        if(!saveState(false)) {
+            state=previous;preparedMatch=previousDraft;
+            throw Error("History import committed, but local match/draft could not be saved. Existing local state retained. Keep the backup and retry after storage recovers.");
+        }
+        archivePending=false;
+        await updateDatabaseStatus();
+        $("backup-status").textContent="Restore complete. "+plan.additions.matches.length+" history records added; existing records retained.";
+        if(matchActive()) {
+            $("settings-dialog").close();
+            showResumeMatch();
+        }
+    } catch(error) {alert("Restore stopped: "+error.message);}
+    finally {setStorageBusy(false);}
+}
+
 loadState();
 installStorageControls();
 
@@ -868,7 +1082,32 @@ $("silver-weight-plus").addEventListener("click", () => {
 // Activate long-press average weight locking
 setupWeightLongPress("carp");
 setupWeightLongPress("silver");
-$("end-match").addEventListener("click", endMatch);
+function openSetup() {
+    if (matchActive() || storageBusy || loadFailed || startupRecoveryPending) return;
+    const p = preparedMatch || {type:"test",venue:"",lake:"",peg:"",duration:MATCH_DURATION,carpAverage:state.carpAverage,silverAverage:state.silverAverage,clarity:null};
+    for (const key of ["type","venue","lake","peg"]) $("setup-"+key).value=p[key];
+    $("setup-duration").value=p.duration/3600000;
+    $("setup-carp").value=Math.max(1,Math.round(p.carpAverage*16));
+    $("setup-silver").value=Math.max(1,Math.round(p.silverAverage*16));
+    $("setup-clarity").value=p.clarity??"";
+    $("setup-dialog").showModal();
+}
+$("setup-form").addEventListener("submit",event=>{
+    event.preventDefault();
+    if (matchActive() || storageBusy || loadFailed || startupRecoveryPending) return;
+    const draft={type:$("setup-type").value,venue:$("setup-venue").value.trim(),lake:$("setup-lake").value.trim(),peg:$("setup-peg").value.trim(),duration:Number($("setup-duration").value)*3600000,carpAverage:Number($("setup-carp").value)/16,silverAverage:Number($("setup-silver").value)/16,clarity:$("setup-clarity").value===""?null:Number($("setup-clarity").value)};
+    if (savePreparedMatch(draft)) $("setup-dialog").close();
+    else alert("Setup not saved. Your previous preparation is retained. Please retry.");
+});
+$("cancel-setup").addEventListener("click",()=>$("setup-dialog").close());
+$("edit-setup").addEventListener("click",openSetup);
+$("settings-button").addEventListener("click",()=>$("settings-dialog").showModal());
+$("close-settings").addEventListener("click",()=>$("settings-dialog").close());
+$("create-backup")?.addEventListener("click",createFullBackup);
+$("restore-backup")?.addEventListener("change",event=>{
+    const file=event.target.files[0];event.target.value="";restoreFullBackup(file);
+});
+$("end-match").addEventListener("click",()=>{if(matchActive())endMatch();else if(preparedMatch)startMatch();else openSetup();});
 $("export-match").addEventListener("click", exportCSV);
 $("export-all-matches").addEventListener("click", exportAllMatches);
 document.addEventListener("visibilitychange", () => {
