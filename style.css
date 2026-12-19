@@ -570,3 +570,12 @@ footer p {
 #weather-dialog select,#settings-dialog select{width:100%;min-height:44px;background:var(--background);color:white;border:1px solid var(--border);border-radius:8px;padding:8px}
 #weather-heading:focus{outline:none}.wx-model-stepper{grid-template-columns:48px minmax(0,1fr) 48px}.wx-model-stepper output{font-size:16px;overflow-wrap:anywhere;text-align:center}
 footer #settings-button{width:48px;min-height:48px;margin:4px auto;display:block;font-size:28px}
+
+/* R12: compact date, setup GPS and FFI trend */
+#setup-form input#setup-date{width:100%;max-width:min(100%,210px);min-width:0;font-size:16px;box-sizing:border-box}
+#setup-form .setup-gps{margin:8px 0 12px;min-width:0}
+#setup-form .setup-gps p{font-size:13px;margin:4px 0 6px;color:var(--muted);overflow-wrap:anywhere}
+#setup-form .setup-gps p.gps-ready{color:var(--green)}
+#setup-form .setup-gps button{width:100%;font-size:14px;white-space:normal}
+#setup-form .setup-gps button[hidden]{display:none}
+#ffi-preview{white-space:nowrap;font-size:clamp(11px,3.5vw,19px)}
