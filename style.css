@@ -563,3 +563,10 @@ footer p {
 .pm-dialog-actions{display:grid;gap:8px}#weather-save{background:#218c4e}
 #weather-air-value{color:#fb923c}#weather-water-value{color:#60a5fa}#weather-pressure-value:not(.pm-disabled){color:#ffd166}
 #reset-fish-defaults,#reset-scales{width:100%;margin-top:8px}
+
+/* R11: compact weather display and accessible model controls */
+#weather-dialog{box-sizing:border-box;width:min(94%,420px);max-width:calc(100vw - 16px);overscroll-behavior:contain}
+#weather-dialog select,#weather-dialog input,#settings-dialog select,#settings-dialog input:not([type=checkbox]){font-size:16px;max-width:100%;box-sizing:border-box}
+#weather-dialog select,#settings-dialog select{width:100%;min-height:44px;background:var(--background);color:white;border:1px solid var(--border);border-radius:8px;padding:8px}
+#weather-heading:focus{outline:none}.wx-model-stepper{grid-template-columns:48px minmax(0,1fr) 48px}.wx-model-stepper output{font-size:16px;overflow-wrap:anywhere;text-align:center}
+footer #settings-button{width:48px;min-height:48px;margin:4px auto;display:block;font-size:28px}

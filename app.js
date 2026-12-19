@@ -38,7 +38,7 @@ function renderPreferences(){
         }
     }
     $("manual-pressure-enabled").checked=preferences.manualPressure;
-    $("wx-primary").value=preferences.weatherModel??"ukmo_seamless";$("wx-default-mode").value=preferences.weatherMode??"forecast";
+    $("wx-primary-value").textContent=WX_MODELS[preferences.weatherModel??"ukmo_seamless"];for(const id of ["wx-primary-prev","wx-primary-next"])$(id).disabled=storageBusy||loadFailed||startupRecoveryPending;$("wx-default-mode").value=preferences.weatherMode??"forecast";
     $("manual-pressure-enabled").disabled=storageBusy||loadFailed||startupRecoveryPending;
     for(const id of ["reset-fish-defaults","reset-scales"])$(id).disabled=storageBusy||loadFailed||startupRecoveryPending;
 }
@@ -58,7 +58,7 @@ function bindPreferences(){
 }
 const WEATHER_STEPS=[["pressure",925.6,1053.6," hPa"],["air",-10,40,"°C"],["water",-10,40,"°C"]];
 function weatherIndication(pressure,water,p=preferences){
-    return {depth:pressure>=p.fdiMidHigh?"Shallow":"Bottom",depthColor:pressure<p.fdiLow||pressure>p.fdiHigh?"#ef4444":pressure>=p.fdiMidLow&&pressure<p.fdiMidHigh?"#f59e0b":"#4ade80",feedingColor:water<p.ffiLow||water>p.ffiHigh?"#ef4444":"#4ade80",temperatureBand:water<p.ffiCold?"Difficult":water<p.ffiWarm?"Transitional":"Warmer"};
+    return {depth:pressure>=p.fdiMidHigh?"Shallow":"Bottom",depthColor:pressure<p.fdiLow||pressure>p.fdiHigh?"#ef4444":pressure>=p.fdiMidLow&&pressure<p.fdiMidHigh?"#f59e0b":"#4ade80",feedingColor:water<p.ffiLow||water>p.ffiHigh||water<p.ffiCold?"#ef4444":water<p.ffiWarm?"#f59e0b":"#4ade80",temperatureBand:water<p.ffiCold?"Difficult":water<p.ffiWarm?"Transitional":"Warmer"};
 }
 function newMatch() {
     return {
