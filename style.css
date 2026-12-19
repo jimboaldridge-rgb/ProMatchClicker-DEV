@@ -528,3 +528,11 @@ footer p {
 #timer.timer-flashing{animation:pmc-timer-flash 1s steps(1,end) infinite}
 @keyframes pmc-timer-flash{0%,100%{opacity:1}50%{opacity:.18}}
 @media(prefers-reduced-motion:reduce){#timer.timer-flashing{animation:none}}
+
+/* R6: compact preview indicators and larger integrated catch buttons */
+.combined-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2.5fr) minmax(0,1fr);align-items:center;gap:4px}
+#combined-weight{font-size:clamp(21px,6.8vw,38px);overflow-wrap:anywhere}
+.prediction-preview{min-width:0;display:grid;gap:4px;color:var(--green);text-align:center}.prediction-preview small{font-size:9px;color:var(--muted)}.prediction-preview strong{font-size:clamp(12px,3.9vw,20px)}
+#add-carp,#add-silver{min-height:150px;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:5px;padding:8px 4px;overflow-wrap:anywhere}.catch-label{font-size:13px}.catch-action{font-size:12px;font-weight:500}#carp-count,#silver-count{margin:0;font-size:44px}#carp-weight,#silver-weight{font-size:clamp(14px,4.6vw,22px);white-space:normal}
+#method-section[hidden]{display:none}#method-button{width:100%;font-size:16px;overflow-wrap:anywhere}#method-button.bait-active{border:1px solid var(--green);color:var(--green)}
+#settings-dialog{max-height:85dvh;overflow:auto}#new-method-settings{max-width:none;text-align:left;font-size:16px}#add-method-settings,#add-method-setup{width:100%;margin-top:6px}
