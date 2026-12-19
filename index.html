@@ -176,7 +176,7 @@
 
         <section id="hookbait-section">
 
-            <h2>CURRENT HOOKBAIT</h2>
+            <h2>CURRENT HOOK BAIT</h2>
 
             <button id="hookbait-button" disabled>
                 Not Selected
@@ -277,6 +277,8 @@
 <button class="setup-clear" type="button" id="setup-air-temp-clear">Clear reading</button>
 </div></div>
 <p class="setup-temp-note">Optional actual starting temperatures · −10 to 40°C · Hold arrows to adjust faster</p>
+<fieldset class="setup-baits"><legend>Hook baits</legend><p>Select all hook baits you are taking (optional).</p><div class="bait-choices" id="setup-hookBaits"></div></fieldset>
+<fieldset class="setup-baits"><legend>Feed baits</legend><p>Select all feed baits you are taking (optional).</p><div class="bait-choices" id="setup-feedBaits"></div></fieldset>
 <p>Confirmed preparation is saved on this device. You can reopen it to edit the peg before starting.</p>
 <div class="setup-actions"><button type="submit">Confirm Setup</button><button type="button" id="cancel-setup">Cancel</button></div>
 </form></dialog>
@@ -284,8 +286,8 @@
 <h2>Settings — preview</h2>
 <details><summary>Venues, Lakes &amp; Pegs</summary><p>Choose saved venues and their lakes in Pre-Match Setup. Use Add New Venue or Add New Lake to save new locations. Rename and delete controls are planned.</p></details>
 <details><summary>Match Defaults &amp; Fish Weights</summary><p>Set session values in Pre-Match Setup. Persistent defaults planned.</p></details>
-<details><summary>Screen &amp; Controls</summary><p>Automatic return to top after match start: 2 seconds.</p></details>
-<details><summary>Keepnets, Baits &amp; Methods</summary><p>Future development.</p></details>
+<details><summary>Screen &amp; Controls</summary><p>Automatic return to top after match start: 2 seconds.</p><label style="font-size:16px;display:flex;align-items:center;gap:10px"><input type="checkbox" id="timer-tick-enabled" style="width:22px;min-height:22px"> Final 10-second timer tick</label></details>
+<details><summary>Keepnets, Baits &amp; Methods</summary><p>Select hook and feed baits in Pre-Match Setup. Tap the current hook bait during a match to cycle through selected hook baits. Custom bait lists, keepnets and methods are planned.</p></details>
 <details><summary>Data &amp; Backup</summary><p>Full JSON backup includes match history, current match, prepared match, saved venues and lakes, and stored settings. Keep a copy outside the app.</p><button id="create-backup" type="button">Create Full Backup</button><label for="restore-backup" style="display:block;margin-top:12px">Restore From Backup (JSON)</label><input id="restore-backup" type="file" accept=".json,application/json" style="max-width:100%;font-size:16px"><p id="backup-status" role="status">No backup generated in this session.</p><p>Restore adds missing records and stops on conflicts. Finish any active match first. CSV export remains on the main screen.</p></details>
 <button id="close-settings">Close</button></dialog>
 <style>#setup-form label{display:block;margin:10px 0;font-size:16px}#setup-form label[hidden]{display:none!important}#setup-form input:not([type=checkbox]),#setup-form select{display:block;width:100%;max-width:none;box-sizing:border-box;min-height:46px;font-size:19px;text-align:left;padding:9px 12px;color:white;background:#101820;border:1px solid #405363;border-radius:9px}#setup-form .remember-location{display:flex;align-items:center;gap:9px}#setup-form input[type=checkbox]{width:20px;height:20px;max-width:20px;flex:none}#setup-form button{font-size:17px;min-height:44px;margin-bottom:6px}#setup-form p{font-size:15px}#settings-dialog details{padding:12px 0}dialog::backdrop{background:#000b}
@@ -319,7 +321,7 @@
 
     <footer>
 <p id="database-status">Database: Initialising...</p>
-        <p>ProMatchClicker DEV v0.2.5 PREVIEW R4</p>
+        <p>ProMatchClicker DEV v0.2.5 PREVIEW R5</p>
         <p id="app-status">Initial setup</p>
     </footer>
 

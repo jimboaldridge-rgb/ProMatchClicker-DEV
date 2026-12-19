@@ -18,7 +18,9 @@ function newMatch() {
         carp: [],
         silver: [],
         lostFish: [],
-        missedBites: []
+        missedBites: [],
+        hookBait: null,
+        hookBaitChanges: []
     };
 }
 let state = newMatch();
@@ -89,6 +91,63 @@ function csvText(value) {
     if (/^[\s]*[=+@-]/.test(text) || /^[\t\r\n]/.test(text)) text="'"+text;
     return '"'+text.replace(/"/g,'""')+'"';
 }
+
+const BAIT_OPTIONS={
+    hookBaits:["Maggots","Casters","Worms","Sweetcorn","Hard pellets","Expander pellets","Meat","Wafters","Bread"],
+    feedBaits:["Maggots","Casters","Chopped worms","Sweetcorn","Micro pellets","Hard pellets","Groundbait","Meat","Bread"]
+};
+function validBaitList(list) {
+    return Array.isArray(list)&&list.length<=50&&list.every(v=>typeof v==="string"&&v.trim()===v&&v.length>0&&v.length<=80)&&new Set(list).size===list.length;
+}
+function renderBaitChoices(key,selected=[]) {
+    const panel=$("setup-"+key);
+    panel.replaceChildren();
+    for(const bait of new Set([...BAIT_OPTIONS[key],...selected])) {
+        const button=document.createElement("button");
+        button.type="button";button.className="bait-choice";button.textContent=bait;
+        button.setAttribute("aria-pressed",String(selected.includes(bait)));
+        button.addEventListener("click",()=>button.setAttribute("aria-pressed",String(button.getAttribute("aria-pressed")!=="true")));
+        panel.appendChild(button);
+    }
+}
+function readBaitChoices(key) {
+    return [...$("setup-"+key).querySelectorAll('[aria-pressed="true"]')].map(b=>b.textContent);
+}
+function currentHookBait(match=state) {return match.hookBait??null;}
+function availableHookBaits(match=state) {return match.matchSetup?.hookBaits??[];}
+function baitChanges(match=state) {return match.hookBaitChanges??[];}
+function canSelectHookBait() {return matchActive()&&!storageBusy&&!loadFailed&&!startupRecoveryPending&&availableHookBaits().length>0;}
+function cycleHookBait() {
+    if(!canSelectHookBait())return;
+    const choices=availableHookBaits();
+    const next=choices[(choices.indexOf(currentHookBait())+1)%choices.length];
+    if(next===currentHookBait())return;
+    state.hookBait=next;
+    (state.hookBaitChanges??=[]).push({time:Date.now(),hookBait:next});
+    saveState();updateDisplay();
+}
+function updateHookBaitDisplay() {
+    const button=$("hookbait-button");
+    button.textContent=currentHookBait()??(matchActive()&&!availableHookBaits().length?"No hook baits selected":"Not selected");
+    button.disabled=!canSelectHookBait();
+    button.classList.toggle("bait-active",currentHookBait()!==null);
+}
+function validBaitState(match) {
+    const choices=availableHookBaits(match),changes=baitChanges(match);
+    if(!validBaitList(choices)||!validBaitList(match.matchSetup?.feedBaits??[]))return false;
+    const validBait=b=>b===null||typeof b==="string"&&choices.includes(b);
+    return (!Object.hasOwn(match,"hookBait")||validBait(match.hookBait))&&
+        (!Object.hasOwn(match,"hookBaitChanges")||Array.isArray(match.hookBaitChanges))&&
+        Array.isArray(changes)&&(match.startTime!==null||changes.length===0)&&
+        changes.every(e=>e&&validTime(e.time)&&typeof e.hookBait==="string"&&choices.includes(e.hookBait))&&
+        currentHookBait(match)===(changes.length?changes[changes.length-1].hookBait:null)&&
+        ["carp","silver","lostFish","missedBites"].every(k=>Array.isArray(match[k]??[])&&(match[k]??[]).every(e=>!e||!Object.hasOwn(e,"hookBait")||validBait(e.hookBait)));
+}
+const BAIT_CSV_COLUMNS=["Hook_Baits_Taken","Feed_Baits_Taken","Hook_Bait"];
+function baitCSV(match,event=null) {
+    return [csvText((match.matchSetup?.hookBaits??[]).join("; ")),csvText((match.matchSetup?.feedBaits??[]).join("; ")),csvText(event?.hookBait)];
+}
+
 const MATCH_SETUP_COLUMNS=["Match_Type","Venue","Lake","Peg","Water_Clarity","Measured_Start_Water_Temperature_C","Measured_Start_Air_Temperature_C"];
 function matchSetupCSV(match) {
     const p=match.matchSetup||{};
@@ -125,7 +184,7 @@ function adjustSetupValue(key,direction) {
     if(key==="duration"&&!Number.isSafeInteger(bounded*3600000))return;
     setSetupValue(key,bounded);
 }
-// A tap changes one step. Holding a temperature arrow repeats after 400 ms.
+// A tap changes one step. Holding a duration or temperature arrow repeats after 400 ms.
 function bindSetupArrow(button,key,direction) {
     let delay=null,repeat=null,repeated=false;
     const stop=()=>{clearTimeout(delay);clearInterval(repeat);delay=null;repeat=null;};
@@ -134,7 +193,7 @@ function bindSetupArrow(button,key,direction) {
         repeated=false;
         adjustSetupValue(key,direction);
     });
-    if(!key.endsWith("-temp"))return;
+    if(key!=="duration"&&!key.endsWith("-temp"))return;
     button.addEventListener("pointerdown",event=>{
         if(!event.isPrimary||event.button!==0)return;
         stop();repeated=false;
@@ -172,7 +231,8 @@ function validPreparedMatch(p) {
         Number.isSafeInteger(p.duration) && p.duration > 0 && p.duration % 1800000 === 0 &&
         ["carpAverage","silverAverage"].every(k => Number.isFinite(p[k]) && Number.isInteger(p[k]*16) && p[k]*16 >= 1 && p[k]*16 <= 1600) &&
         (p.clarity === null || Number.isInteger(p.clarity) && p.clarity >= 1 && p.clarity <= 10) &&
-        validStartTemperature(p.waterTempC) && validStartTemperature(p.airTempC);
+        validStartTemperature(p.waterTempC) && validStartTemperature(p.airTempC) &&
+        ["hookBaits","feedBaits"].every(k=>!Object.hasOwn(p,k)||validBaitList(p[k]));
 }
 
 function savePreparedMatch(p, remember=true) {
@@ -220,14 +280,14 @@ function validIndications(match) {
         match[key].every(event=>event&&typeof event==="object"&&validTime(event.time)));
 }
 function hasActivity(match=state) {
-    return match.carp.length+match.silver.length+indicationList(match,"lostFish").length+indicationList(match,"missedBites").length>0;
+    return match.carp.length+match.silver.length+indicationList(match,"lostFish").length+indicationList(match,"missedBites").length+baitChanges(match).length>0;
 }
 function canRecordIndication(key) {
     return Object.hasOwn(INDICATION_TYPES,key)&&matchActive()&&!storageBusy&&!loadFailed&&!startupRecoveryPending;
 }
 function addIndication(key) {
     if(!canRecordIndication(key))return;
-    (state[key]??=[]).push({time:Date.now()});
+    (state[key]??=[]).push({time:Date.now(),hookBait:currentHookBait()});
     saveState();
     updateDisplay();
 }
@@ -249,8 +309,9 @@ function matchEvents(match) {
     return [
         ...match.carp.map(f=>({...f,category:"Carp/F1",type:"Catch"})),
         ...match.silver.map(f=>({...f,category:"Silver",type:"Catch"})),
-        ...indicationList(match,"lostFish").map(f=>({time:f.time,type:"Lost_Fish"})),
-        ...indicationList(match,"missedBites").map(f=>({time:f.time,type:"Missed_Bite"}))
+        ...indicationList(match,"lostFish").map(f=>({...f,type:"Lost_Fish"})),
+        ...indicationList(match,"missedBites").map(f=>({...f,type:"Missed_Bite"})),
+        ...baitChanges(match).map(f=>({...f,type:"Hook_Bait_Change"}))
     ].sort((a,b)=>a.time-b.time);
 }
 const INDICATION_CSV_COLUMNS=["Event_Number","Event_Timestamp","Match_Total_Lost_Fish","Match_Total_Missed_Bites"];
@@ -284,7 +345,7 @@ function loadState() {
             if (!validSavedLocations(locations)) throw Error("Invalid saved locations");
             savedLocations=locations;
             if (draft !== null && !validPreparedMatch(draft)) throw new Error("Invalid saved draft");
-            if (!validIndications(savedState)) throw Error("Invalid saved indication data");
+            if (!validIndications(savedState)||!validBaitState(savedState)) throw Error("Invalid saved event data");
             state = savedState;
             preparedMatch = draft;
             // Restore temporary weight fields for older saved matches
@@ -428,6 +489,53 @@ function totalWeight(catches) {
 
     return totalOunces / 16;
 }
+
+let tickContext=null;
+let tickEnabled=true;
+let lastTickMatch=null,lastTickSecond=null;
+try {tickEnabled=localStorage.getItem(STORAGE_KEY+"_TimerTick")!=="off";} catch(error) {}
+function unlockTickAudio() {
+    if(!tickEnabled)return;
+    try {
+        const Audio=window.AudioContext||window.webkitAudioContext;
+        if(!Audio)return;
+        if(!tickContext||tickContext.state==="closed")tickContext=new Audio();
+        if(tickContext.state!=="running")tickContext.resume().catch(()=>{});
+    } catch(error) {console.log("Timer audio unavailable",error);}
+}
+function playTimerTick() {
+    if(!tickEnabled||!tickContext||tickContext.state!=="running")return;
+    try {
+        const ctx=tickContext,now=ctx.currentTime;
+        const buffer=ctx.createBuffer(1,Math.ceil(ctx.sampleRate*.035),ctx.sampleRate);
+        const samples=buffer.getChannelData(0);
+        for(let i=0;i<samples.length;i++)samples[i]=(Math.random()*2-1)*Math.exp(-i/(ctx.sampleRate*.007));
+        const source=ctx.createBufferSource(),filter=ctx.createBiquadFilter(),gain=ctx.createGain();
+        source.buffer=buffer;filter.type="bandpass";filter.frequency.value=1800;filter.Q.value=.7;
+        gain.gain.value=.18;source.connect(filter);filter.connect(gain);gain.connect(ctx.destination);
+        source.onended=()=>{source.disconnect();filter.disconnect();gain.disconnect();};
+        source.start(now);
+    } catch(error) {console.log("Timer tick unavailable",error);}
+}
+function countdownRemaining() {
+    return state.startTime===null?(preparedMatch?.duration??state.duration):state.duration-(referenceTime()-state.startTime);
+}
+function updateTimer() {
+    const remaining=countdownRemaining(),seconds=Math.max(0,Math.ceil(remaining/1000));
+    const timer=$("timer");
+    timer.textContent=formatTime(seconds*1000);
+    const active=matchActive(),started=state.startTime!==null;
+    timer.classList.toggle("timer-final-hour",started&&remaining>0&&remaining<=3600000);
+    timer.classList.toggle("timer-expired",started&&remaining<=0);
+    timer.classList.toggle("timer-flashing",active&&remaining>0&&remaining<=10000);
+    if(active&&remaining>0&&remaining<=10000&&document.visibilityState==="visible"&&!startupRecoveryPending&&!loadFailed) {
+        if(lastTickMatch!==state.startTime||lastTickSecond!==seconds) {
+            lastTickMatch=state.startTime;lastTickSecond=seconds;
+            playTimerTick();
+        }
+    }
+}
+
 function updateDisplay() {
            $("carp-average").textContent =
         formatWeight(
@@ -469,6 +577,7 @@ const silverWeight = totalWeight(state.silver);
     $("total-fish").textContent =
         `${carpCount + silverCount} Fish`;
     updateIndicationDisplay();
+    updateHookBaitDisplay();
 
     $("carp-last").textContent =
         sinceLast(state.carp);
@@ -490,7 +599,7 @@ const silverWeight = totalWeight(state.silver);
             (referenceTime() - state.startTime);
     }
 
-    $("timer").textContent = formatTime(remaining);
+    updateTimer();
 
     $("start-match").textContent =
         matchActive() ? "Match Running" : "Start Match";
@@ -606,6 +715,7 @@ async function releaseWakeLock() {
 
 async function startMatch() {
     if (!preparedMatch || matchActive() || storageBusy || loadFailed || startupRecoveryPending) return;
+    unlockTickAudio();
     setStorageBusy(true);
     try {
         if (state.endTime !== null) {
@@ -654,7 +764,8 @@ function addCatch(category) {
 
     state[category].push({
         time: Date.now(),
-        weightOz: weightOz
+        weightOz: weightOz,
+        hookBait:currentHookBait()
     });
 
     // Reset next fish weight to the default average
@@ -710,13 +821,13 @@ function exportCSV(emergency = false) {
 
     const events=matchEvents(state);
     const common=[new Date(state.startTime).toISOString(),state.endTime!==null?new Date(state.endTime).toISOString():""];
-    const rows=[["Match_Start","Match_End","Catch_Number","Catch_Timestamp","Category","Estimated_Weight_lb","Elapsed_Seconds",...MATCH_SETUP_COLUMNS,"Record_Type",...INDICATION_CSV_COLUMNS].join(",")];
+    const rows=[["Match_Start","Match_End","Catch_Number","Catch_Timestamp","Category","Estimated_Weight_lb","Elapsed_Seconds",...MATCH_SETUP_COLUMNS,"Record_Type",...INDICATION_CSV_COLUMNS,...BAIT_CSV_COLUMNS].join(",")];
     let catchNumber=0;
     events.forEach((event,index)=>{
         const caught=event.type==="Catch";
-        rows.push([...common,caught?++catchNumber:"",caught?new Date(event.time).toISOString():"",event.category??"",caught?event.weightOz/16:"",Math.floor((event.time-state.startTime)/1000),...matchSetupCSV(state),event.type,...indicationCSV(state,event,index+1)].join(","));
+        rows.push([...common,caught?++catchNumber:"",caught?new Date(event.time).toISOString():"",event.category??"",caught?event.weightOz/16:"",Math.floor((event.time-state.startTime)/1000),...matchSetupCSV(state),event.type,...indicationCSV(state,event,index+1),...baitCSV(state,event)].join(","));
     });
-    if(!events.length)rows.push([...common,"","","","","",...matchSetupCSV(state),"Match_Summary",...indicationCSV(state)].join(","));
+    if(!events.length)rows.push([...common,"","","","","",...matchSetupCSV(state),"Match_Summary",...indicationCSV(state),...baitCSV(state)].join(","));
 
     const blob = new Blob(
         [rows.join("\r\n")],
@@ -777,7 +888,8 @@ async function exportAllMatches() {
             "Match_Total_Weight_lb",
             "Record_Type",
             ...MATCH_SETUP_COLUMNS,
-            ...INDICATION_CSV_COLUMNS
+            ...INDICATION_CSV_COLUMNS,
+            ...BAIT_CSV_COLUMNS
         ].join(",")];
 
         matches.forEach(match => {
@@ -786,11 +898,11 @@ async function exportAllMatches() {
             const totalFish=match.carp.length+match.silver.length;
             const totalOz=[...match.carp,...match.silver].reduce((total,fish)=>total+fish.weightOz,0);
             const common=[match.matchId,new Date(match.startTime).toISOString(),new Date(match.endTime).toISOString(),Math.floor((match.endTime-match.startTime)/1000)];
-            rows.push([...common,"","","","","","",totalFish,totalOz/16,"Match_Summary",...matchSetupCSV(match),...indicationCSV(match)].join(","));
+            rows.push([...common,"","","","","","",totalFish,totalOz/16,"Match_Summary",...matchSetupCSV(match),...indicationCSV(match),...baitCSV(match)].join(","));
             let catchNumber=0;
             events.forEach((event,index)=>{
                 const caught=event.type==="Catch";
-                rows.push([...common,caught?++catchNumber:"",caught?new Date(event.time).toISOString():"",event.category??"",caught?event.weightOz/16:"",caught?event.weightOz:"",Math.floor((event.time-match.startTime)/1000),totalFish,totalOz/16,event.type,...matchSetupCSV(match),...indicationCSV(match,event,index+1)].join(","));
+                rows.push([...common,caught?++catchNumber:"",caught?new Date(event.time).toISOString():"",event.category??"",caught?event.weightOz/16:"",caught?event.weightOz:"",Math.floor((event.time-match.startTime)/1000),totalFish,totalOz/16,event.type,...matchSetupCSV(match),...indicationCSV(match,event,index+1),...baitCSV(match,event)].join(","));
             });
         });
 
@@ -1008,6 +1120,7 @@ function showResumeMatch() {
 
     document.getElementById("resume-match")
         .addEventListener("click", () => {
+            unlockTickAudio();
             requestWakeLock();
             clearInterval(resumeTimer);
             overlay.remove();
@@ -1042,7 +1155,7 @@ function validBackupState(m) {
     if (!["carpAverage","silverAverage"].every(k=>Number.isFinite(m[k]) && m[k]>0)) return false;
     if (!["carpNextWeight","silverNextWeight"].every(k=>m[k]===null || Number.isFinite(m[k]) && m[k]>0)) return false;
     if (m.matchSetup !== undefined && !validPreparedMatch(m.matchSetup)) return false;
-    return validIndications(m) && ["carp","silver"].every(k=>Array.isArray(m[k]) && (m.startTime!==null || m[k].length===0) &&
+    return validIndications(m) && validBaitState(m) && ["carp","silver"].every(k=>Array.isArray(m[k]) && (m.startTime!==null || m[k].length===0) &&
         m[k].every(f=>f && validTime(f.time) && Number.isSafeInteger(f.weightOz) && f.weightOz>0));
 }
 function archiveState(m) {
@@ -1070,7 +1183,7 @@ function validateBackup(b) {
 }
 function sameArchive(a,b) {
     const {archivedAt:ignoredA,...x}=a, {archivedAt:ignoredB,...y}=b;
-    return sameData({lostFish:[],missedBites:[],...x},{lostFish:[],missedBites:[],...y});
+    return sameData({lostFish:[],missedBites:[],hookBait:null,hookBaitChanges:[],...x},{lostFish:[],missedBites:[],hookBait:null,hookBaitChanges:[],...y});
 }
 // Plan additions without overwriting any existing database record or prepared match.
 function planBackupRestore(b, existing, current, draft, locations=savedLocations) {
@@ -1204,6 +1317,13 @@ recoverStartup()
         else requestWakeLock();
     });
 $("start-match").addEventListener("click", startMatch);
+$("hookbait-button").addEventListener("click",cycleHookBait);
+$("timer-tick-enabled").checked=tickEnabled;
+$("timer-tick-enabled").addEventListener("change",()=>{
+    tickEnabled=$("timer-tick-enabled").checked;
+    try {localStorage.setItem(STORAGE_KEY+"_TimerTick",tickEnabled?"on":"off");}catch(error){alert("Timer sound preference could not be saved; applies for this session only.");}
+    if(tickEnabled)unlockTickAudio();
+});
 
 $("add-carp").addEventListener("click", () => {
     addCatch("carp");
@@ -1260,13 +1380,15 @@ function openSetup() {
     setSetupValue("clarity",p.clarity??null);
     setSetupValue("water-temp",p.waterTempC??null);
     setSetupValue("air-temp",p.airTempC??null);
+    renderBaitChoices("hookBaits",p.hookBaits??[]);
+    renderBaitChoices("feedBaits",p.feedBaits??[]);
     $("setup-dialog").showModal();
 }
 bindSetupControls();
 $("setup-form").addEventListener("submit",event=>{
     event.preventDefault();
     if (matchActive() || storageBusy || loadFailed || startupRecoveryPending) return;
-    const draft={type:$("setup-type").value,venue:readLocationChoice("venue"),lake:readLocationChoice("lake"),peg:$("setup-peg").value.trim(),duration:Number($("setup-duration").value)*3600000,carpAverage:Number($("setup-carp").value)/16,silverAverage:Number($("setup-silver").value)/16,clarity:$("setup-clarity").value===""?null:Number($("setup-clarity").value),waterTempC:$("setup-water-temp").value===""?null:Number($("setup-water-temp").value),airTempC:$("setup-air-temp").value===""?null:Number($("setup-air-temp").value)};
+    const draft={type:$("setup-type").value,venue:readLocationChoice("venue"),lake:readLocationChoice("lake"),peg:$("setup-peg").value.trim(),duration:Number($("setup-duration").value)*3600000,carpAverage:Number($("setup-carp").value)/16,silverAverage:Number($("setup-silver").value)/16,clarity:$("setup-clarity").value===""?null:Number($("setup-clarity").value),waterTempC:$("setup-water-temp").value===""?null:Number($("setup-water-temp").value),airTempC:$("setup-air-temp").value===""?null:Number($("setup-air-temp").value),hookBaits:readBaitChoices("hookBaits"),feedBaits:readBaitChoices("feedBaits")};
     if (savePreparedMatch(draft,$("setup-remember-location").checked)) $("setup-dialog").close();
     else alert("Setup not saved. Your previous preparation is retained. Please retry.");
 });
@@ -1295,6 +1417,7 @@ updateDisplay();
 
 setInterval(retryLocalSave, 5000);
 setInterval(updateDisplay, 1000);
+setInterval(updateTimer, 200);
 // Automatically retry the screen wake lock
 setInterval(() => {
     if (
@@ -1308,6 +1431,7 @@ setInterval(() => {
 
 // Restore wake lock following user interaction
 document.addEventListener("click", () => {
+    if(matchActive()&&tickEnabled&&(!tickContext||tickContext.state!=="running"))unlockTickAudio();
     if (
         matchActive() &&
         (!wakeLock || wakeLock.released)
