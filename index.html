@@ -47,12 +47,11 @@
                             >⚙</button>
 
                     <div id="connection-indicator">--</div>
-                    <div id="lock-indicator">🔒</div>
                 </div>
 
             </div>
 
-            <button id="start-match" hidden style="display:none">Start Match</button><button id="edit-setup" hidden aria-label="Edit prepared match">Pre-Match Details</button>
+            <button id="start-match" hidden style="display:none">Start Match</button><button id="edit-setup" hidden aria-label="Edit prepared match">Pre-Match Details</button><p id="peg-waiting" role="status" hidden>Awaiting peg draw — open Pre-Match Details to select your peg.</p>
 
         </section>
 
@@ -74,12 +73,6 @@
 
                 <button id="add-carp" class="catch-button"><span class="catch-label">CARP / F1s</span><span id="carp-count">0</span><span id="carp-weight">0 lb 0 oz</span><span class="catch-action">+ Add Fish</span></button>
 
-                <button id="carp-net"
-                        class="net-button"
-                        disabled>
-                    NET --
-                </button>
-
                <div class="next-weight-label">NEXT FISH WEIGHT</div>
 
 <div class="weight-adjuster">
@@ -97,6 +90,12 @@
 
 </div>
 
+                <button id="carp-net"
+                        class="net-button"
+                        disabled>
+                    NET --
+                </button>
+
                 <button id="undo-carp">Undo</button>
 
             </section>
@@ -106,12 +105,6 @@
             <section id="silver-section">
 
                 <button id="add-silver" class="catch-button"><span class="catch-label">SILVERFISH</span><span id="silver-count">0</span><span id="silver-weight">0 lb 0 oz</span><span class="catch-action">+ Add Fish</span></button>
-
-                <button id="silver-net"
-                        class="net-button"
-                        disabled>
-                    NET --
-                </button>
 
                <div class="next-weight-label">NEXT FISH WEIGHT</div>
 
@@ -129,6 +122,12 @@
             aria-label="Increase silverfish weight">+</button>
 
 </div>
+
+                <button id="silver-net"
+                        class="net-button"
+                        disabled>
+                    NET --
+                </button>
 
                 <button id="undo-silver">Undo</button>
 
@@ -165,6 +164,7 @@
         </section>
 
         <section id="method-section" hidden><h2>CURRENT METHOD</h2><button id="method-button" disabled>Not selected</button></section>
+        <section id="recast-section" hidden><button type="button" id="recast-button"><span>RECAST</span><strong id="recast-time">00:00</strong><span id="recast-caption">Time since cast</span></button></section>
         <!-- MATCH STATISTICS -->
 
         <section id="match-statistics">
@@ -258,7 +258,7 @@
 <button class="setup-clear" type="button" id="setup-air-temp-clear">Clear reading</button>
 </div></div>
 <p class="setup-temp-note">Optional actual starting temperatures · −10 to 40°C · Hold arrows to adjust faster</p>
-<fieldset class="setup-baits"><legend>Hook baits</legend><p>Select all hook baits you are taking (optional).</p><div class="bait-choices" id="setup-hookBaits"></div></fieldset>
+<p id="bait-recall-status" role="status"></p><fieldset class="setup-baits"><legend>Hook baits</legend><p>Select all hook baits you are taking (optional).</p><div class="bait-choices" id="setup-hookBaits"></div></fieldset>
 <fieldset class="setup-baits"><legend>Feed baits</legend><p>Select all feed baits you are taking (optional).</p><div class="bait-choices" id="setup-feedBaits"></div></fieldset>
 <fieldset class="setup-baits"><legend>Fishing methods</legend><p>Select all methods you intend to use (optional).</p><div class="bait-choices" id="setup-methods"></div><label for="new-method-setup">New method name</label><input id="new-method-setup" maxlength="80" placeholder="Enter method name"><button type="button" id="add-method-setup">+ Add New Method</button></fieldset>
 <p>Confirmed preparation is saved on this device. You can reopen it to edit the peg before starting.</p>
@@ -268,7 +268,7 @@
 <h2>Settings — preview</h2>
 <details><summary>Venues, Lakes &amp; Pegs</summary><p>Choose saved venues and their lakes in Pre-Match Setup. Use Add New Venue or Add New Lake to save new locations. Rename and delete controls are planned.</p></details>
 <details><summary>Match Defaults &amp; Fish Weights</summary><p>Set session values in Pre-Match Setup. Persistent defaults planned.</p></details>
-<details><summary>Screen &amp; Controls</summary><p>Automatic return to top after match start: 2 seconds.</p><label style="font-size:16px;display:flex;align-items:center;gap:10px"><input type="checkbox" id="timer-tick-enabled" style="width:22px;min-height:22px"> Final 10-second timer tick</label></details>
+<details><summary>Screen &amp; Controls</summary><label for="auto-return-seconds">Return to top after inactivity</label><select id="auto-return-seconds"><option value="0">Off</option><option value="10">10 seconds</option><option value="15">15 seconds</option><option value="30">30 seconds</option><option value="60">60 seconds</option></select><p>During an active match, returns to the top after inactivity. Dialogs are not interrupted.</p><label style="font-size:16px;display:flex;align-items:center;gap:10px"><input type="checkbox" id="timer-tick-enabled" style="width:22px;min-height:22px"> Final 10-second timer tick</label></details>
 <details><summary>Keepnets, Baits &amp; Methods</summary><p>Select hook and feed baits in Pre-Match Setup. Tap the current hook bait during a match to cycle through selected hook baits. Custom bait lists and keepnets are planned. Add fishing methods here or in Pre-Match Setup.</p><p id="saved-method-list"></p><label for="new-method-settings">New method name</label><input id="new-method-settings" maxlength="80" placeholder="Enter method name"><button type="button" id="add-method-settings">+ Add New Method</button></details>
 <details><summary>Data &amp; Backup</summary><p>Full JSON backup includes match history, current match, prepared match, saved venues and lakes, custom methods, and stored settings. Keep a copy outside the app.</p><button id="create-backup" type="button">Create Full Backup</button><label for="restore-backup" style="display:block;margin-top:12px">Restore From Backup (JSON)</label><input id="restore-backup" type="file" accept=".json,application/json" style="max-width:100%;font-size:16px"><p id="backup-status" role="status">No backup generated in this session.</p><p>Restore adds missing records and stops on conflicts. Finish any active match first. CSV export remains on the main screen.</p></details>
 <button id="close-settings">Close</button></dialog>
@@ -303,7 +303,7 @@
 
     <footer>
 <p id="database-status">Database: Initialising...</p>
-        <p>ProMatchClicker DEV v0.2.5 PREVIEW R6</p>
+        <p>ProMatchClicker DEV v0.2.5 PREVIEW R7</p>
         <p id="app-status">Initial setup</p>
     </footer>
 
