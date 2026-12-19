@@ -572,10 +572,15 @@ footer p {
 footer #settings-button{width:48px;min-height:48px;margin:4px auto;display:block;font-size:28px}
 
 /* R12: compact date, setup GPS and FFI trend */
-#setup-form input#setup-date{width:100%;max-width:min(100%,210px);min-width:0;font-size:16px;box-sizing:border-box}
+#setup-form input#setup-date{width:100%;max-width:100%;min-width:0;font-size:16px;box-sizing:border-box;text-align:center;display:block}
 #setup-form .setup-gps{margin:8px 0 12px;min-width:0}
 #setup-form .setup-gps p{font-size:13px;margin:4px 0 6px;color:var(--muted);overflow-wrap:anywhere}
 #setup-form .setup-gps p.gps-ready{color:var(--green)}
 #setup-form .setup-gps button{width:100%;font-size:14px;white-space:normal}
 #setup-form .setup-gps button[hidden]{display:none}
 #ffi-preview{white-space:nowrap;font-size:clamp(11px,3.5vw,19px)}
+
+/* R13: ordered tactics and keepnet controls */
+#setup-form .bait-choice[data-order]:not([data-order=""])::after{content:" · " attr(data-order);font-size:11px;color:#bbf7d0}
+.tactics-panels{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.tactics-panels section{min-width:0;padding:6px 4px}.tactics-panels h2{font-size:10px}.tactics-panels button{width:100%;min-height:44px;font-size:14px!important;padding:6px 3px;white-space:normal;overflow-wrap:anywhere;background:#405467}.tactics-panels button.bait-active{border:1px solid var(--green);color:var(--green)}
+#add-carp.net-warning,#add-silver.net-warning{background:#b45309;color:#fff}#add-carp.net-full,#add-silver.net-full{background:#b91c1c;color:#fff}.net-button{font-size:13px;white-space:normal;overflow-wrap:anywhere;padding:6px}
