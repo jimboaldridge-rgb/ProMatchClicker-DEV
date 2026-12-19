@@ -572,7 +572,7 @@ footer p {
 footer #settings-button{width:48px;min-height:48px;margin:4px auto;display:block;font-size:28px}
 
 /* R12: compact date, setup GPS and FFI trend */
-#setup-form input#setup-date{width:100%;max-width:100%;min-width:0;font-size:16px;box-sizing:border-box;text-align:center;display:block}
+#setup-form input#setup-date{width:100%;max-width:100%;min-width:0;min-height:46px;height:46px;font-size:19px;box-sizing:border-box;text-align:center;display:block}
 #setup-form .setup-gps{margin:8px 0 12px;min-width:0}
 #setup-form .setup-gps p{font-size:13px;margin:4px 0 6px;color:var(--muted);overflow-wrap:anywhere}
 #setup-form .setup-gps p.gps-ready{color:var(--green)}
