@@ -3,14 +3,114 @@ const MATCH_DURATION = 5 * 60 * 60 * 1000;
 
 const $ = id => document.getElementById(id);
 
+const FACTORY_PREFS=Object.freeze({carpOz:32,silverOz:2,ffiCold:7,ffiWarm:10,ffiLow:7,ffiHigh:30,fdiLow:1000,fdiMidLow:1010,fdiMidHigh:1020,fdiHigh:1030,manualPressure:false});
+let preferences={...FACTORY_PREFS};
+function validPreferences(p){
+    if(!p||typeof p!=="object"||Array.isArray(p)||Object.keys(p).length!==Object.keys(FACTORY_PREFS).length||typeof p.manualPressure!=="boolean")return false;
+    const inRange=(v,min,max,step)=>Number.isFinite(v)&&v>=min&&v<=max&&Math.abs(v/step-Math.round(v/step))<1e-7;
+    return ["carpOz","silverOz"].every(k=>inRange(p[k],1,1600,1))&&
+        ["ffiCold","ffiWarm","ffiLow","ffiHigh"].every(k=>inRange(p[k],0,35,0.5))&&p.ffiCold<p.ffiWarm&&p.ffiLow<p.ffiHigh&&
+        ["fdiLow","fdiMidLow","fdiMidHigh","fdiHigh"].every(k=>inRange(p[k],925.6,1053.6,0.1))&&p.fdiLow<p.fdiMidLow&&p.fdiMidLow<p.fdiMidHigh&&p.fdiMidHigh<p.fdiHigh;
+}
+const PREF_STEPS=[
+    ["default-carp","carpOz",4,1,1600,v=>formatWeight(v/16)],
+    ["default-silver","silverOz",1,1,1600,v=>formatWeight(v/16)],
+    ["ffi-cold","ffiCold",0.5,0,35,v=>v.toFixed(1)+"°C"],
+    ["ffi-warm","ffiWarm",0.5,0,35,v=>v.toFixed(1)+"°C"],
+    ["ffi-low","ffiLow",0.5,0,35,v=>v.toFixed(1)+"°C"],
+    ["ffi-high","ffiHigh",0.5,0,35,v=>v.toFixed(1)+"°C"],
+    ["fdi-low","fdiLow",1,925.6,1053.6,v=>v.toFixed(1)+" hPa"],
+    ["fdi-midlow","fdiMidLow",1,925.6,1053.6,v=>v.toFixed(1)+" hPa"],
+    ["fdi-midhigh","fdiMidHigh",1,925.6,1053.6,v=>v.toFixed(1)+" hPa"],
+    ["fdi-high","fdiHigh",1,925.6,1053.6,v=>v.toFixed(1)+" hPa"]
+];
+function preferenceCandidate(spec,direction){
+    const [,key,step,min,max]=spec;
+    return {...preferences,[key]:Math.round(Math.max(min,Math.min(max,preferences[key]+direction*step))*10)/10};
+}
+function renderPreferences(){
+    for(const spec of PREF_STEPS){
+        const [id,key,,,,format]=spec;
+        $(id+"-value").textContent=format(preferences[key]);
+        for(const [suffix,direction] of [["minus",-1],["plus",1]]){
+            const next=preferenceCandidate(spec,direction);
+            $(id+"-"+suffix).disabled=storageBusy||loadFailed||startupRecoveryPending||next[key]===preferences[key]||!validPreferences(next);
+        }
+    }
+    $("manual-pressure-enabled").checked=preferences.manualPressure;
+    $("manual-pressure-enabled").disabled=storageBusy||loadFailed||startupRecoveryPending;
+    for(const id of ["reset-fish-defaults","reset-scales"])$(id).disabled=storageBusy||loadFailed||startupRecoveryPending;
+}
+function applyPreferences(next){
+    if(storageBusy||loadFailed||startupRecoveryPending||!validPreferences(next))return false;
+    const previous=preferences;preferences=next;
+    if(!saveState()){preferences=previous;renderPreferences();return false;}
+    if(!preferences.manualPressure){weatherPreview.pressure=null;weatherDraft.pressure=null;}
+    renderPreferences();updateWeatherPreview();return true;
+}
+function bindPreferences(){
+    for(const spec of PREF_STEPS)for(const [suffix,direction] of [["minus",-1],["plus",1]])$(spec[0]+"-"+suffix).addEventListener("click",()=>applyPreferences(preferenceCandidate(spec,direction)));
+    $("reset-fish-defaults").addEventListener("click",()=>applyPreferences({...preferences,carpOz:32,silverOz:2}));
+    $("reset-scales").addEventListener("click",()=>applyPreferences({...FACTORY_PREFS,carpOz:preferences.carpOz,silverOz:preferences.silverOz,manualPressure:preferences.manualPressure}));
+    $("manual-pressure-enabled").addEventListener("change",()=>{if(!applyPreferences({...preferences,manualPressure:$("manual-pressure-enabled").checked}))renderPreferences();});
+}
+const SAMPLE_WEATHER=Object.freeze({pressure:1026,air:8.4,water:7.6});
+let weatherPreview={pressure:null,air:null,water:null},weatherDraft={...weatherPreview},weatherPreviewActive=false;
+const WEATHER_STEPS=[["pressure",925.6,1053.6," hPa"],["air",-10,40,"°C"],["water",-10,40,"°C"]];
+function weatherIndication(pressure,water,p=preferences){
+    return {depth:pressure>=p.fdiMidHigh?"Shallow":"Bottom",depthColor:pressure<p.fdiLow||pressure>p.fdiHigh?"#ef4444":pressure>=p.fdiMidLow&&pressure<p.fdiMidHigh?"#f59e0b":"#4ade80",feedingColor:water<p.ffiLow||water>p.ffiHigh?"#ef4444":"#4ade80",temperatureBand:water<p.ffiCold?"Difficult":water<p.ffiWarm?"Transitional":"Warmer"};
+}
+function updateWeatherPreview(){
+    const pressure=(preferences.manualPressure?weatherPreview.pressure:null)??SAMPLE_WEATHER.pressure;
+    const air=weatherPreview.air??SAMPLE_WEATHER.air,water=weatherPreview.water??SAMPLE_WEATHER.water;
+    $("pressure-reading").textContent=weatherPreviewActive?"P "+pressure.toFixed(1)+" hPa":"P -- hPa";
+    $("air-reading").textContent=weatherPreviewActive?"A "+air.toFixed(1)+" °C":"A -- °C";
+    $("water-reading").textContent=weatherPreviewActive?"W "+water.toFixed(1)+" °C":"W -- °C";
+    $("weather-test-label").hidden=!weatherPreviewActive;
+    const result=weatherIndication(pressure,water);
+    $("ffi-preview").style.color=weatherPreviewActive?result.feedingColor:"#4ade80";
+    $("fdi-preview").style.color=weatherPreviewActive?result.depthColor:"#4ade80";
+    $("fdi-preview").textContent=weatherPreviewActive?result.depth:"Shallow";
+    $("ffi-preview").title=weatherPreviewActive?"Fixed example percentage; "+result.temperatureBand+" water temperature band":"Fixed example percentage";
+}
+function renderWeatherDraft(){
+    for(const [key,min,max,unit] of WEATHER_STEPS){
+        const disabled=key==="pressure"&&!preferences.manualPressure,v=weatherDraft[key],id="weather-"+key;
+        $(id+"-value").textContent=v===null?"—":v.toFixed(1)+unit;
+        $(id+"-value").classList.toggle("pm-disabled",disabled);
+        $(id+"-minus").disabled=disabled||v!==null&&v<=min;
+        $(id+"-plus").disabled=disabled||v!==null&&v>=max;
+        $(id+"-clear").disabled=disabled||v===null;
+    }
+    $("manual-pressure-status").textContent=preferences.manualPressure?"Manual sea-level pressure preview enabled.":"Manual pressure disabled in Settings.";
+}
+function adjustWeatherDraft(key,direction){
+    const spec=WEATHER_STEPS.find(s=>s[0]===key);
+    if(!spec||key==="pressure"&&!preferences.manualPressure)return false;
+    const [,min,max]=spec,v=weatherDraft[key];
+    weatherDraft[key]=v===null?SAMPLE_WEATHER[key]:Math.round(Math.max(min,Math.min(max,v+direction*0.1))*10)/10;
+    renderWeatherDraft();return true;
+}
+function bindWeatherPreview(){
+    $("weather-panel").addEventListener("click",()=>{weatherDraft={...weatherPreview};if(!preferences.manualPressure)weatherDraft.pressure=null;renderWeatherDraft();$("weather-dialog").showModal();});
+    for(const [key] of WEATHER_STEPS){
+        for(const [suffix,direction] of [["minus",-1],["plus",1]])$("weather-"+key+"-"+suffix).addEventListener("click",()=>adjustWeatherDraft(key,direction));
+        $("weather-"+key+"-clear").addEventListener("click",()=>{weatherDraft[key]=null;renderWeatherDraft();});
+    }
+    $("weather-save").addEventListener("click",()=>{weatherPreview={...weatherDraft,pressure:preferences.manualPressure?weatherDraft.pressure:null};weatherPreviewActive=true;updateWeatherPreview();$("weather-dialog").close();});
+    $("weather-cancel").addEventListener("click",()=>$("weather-dialog").close());
+    $("weather-reset").addEventListener("click",()=>{weatherPreview={pressure:null,air:null,water:null};weatherDraft={...weatherPreview};weatherPreviewActive=false;updateWeatherPreview();$("weather-dialog").close();});
+}
+
+
 function newMatch() {
     return {
         startTime: null,
         endTime: null,
         duration: MATCH_DURATION,
 
-        carpAverage: 2,
-        silverAverage: 0.1,
+        carpAverage: preferences.carpOz/16,
+        silverAverage: preferences.silverOz/16,
 
         carpNextWeight: null,
         silverNextWeight: null,
@@ -182,7 +282,7 @@ function recastList(match=state){return match.recasts??[];}
 function validRecastState(match){
     const anchor=match.recastStartedAt??null;
     const validEventTime=t=>validTime(t)&&match.startTime!==null&&t>=match.startTime&&(match.endTime===null||t<=match.endTime);
-    return (anchor===null||validEventTime(anchor))&&Array.isArray(recastList(match))&&recastList(match).every(e=>e&&validEventTime(e.time)&&isRecastMethod(e.method)&&availableMethods(match).includes(e.method)&&(e.hookBait===null||availableHookBaits(match).includes(e.hookBait)));
+    return (anchor===null||validEventTime(anchor))&&Array.isArray(recastList(match))&&recastList(match).every(e=>e&&(e.kind===undefined||["Cast","Recast"].includes(e.kind))&&validEventTime(e.time)&&isRecastMethod(e.method)&&availableMethods(match).includes(e.method)&&(e.hookBait===null||availableHookBaits(match).includes(e.hookBait)));
 }
 const ACTION_KEYS=["carp","silver","lostFish","missedBites","recasts"];
 const ACTION_LABELS={carp:"Carp / F1",silver:"Silverfish",lostFish:"Lost fish",missedBites:"Missed bite",recasts:"Recast"};
@@ -238,21 +338,21 @@ function undoLastAction(){
 function updateUndoDisplay(){
     const last=lastAction();
     $("undo-last-action").disabled=!canEditEvents()||!last;
-    $("undo-last-label").textContent=last?ACTION_LABELS[last.key]+(last.event.weightOz?" · "+formatWeight(last.event.weightOz/16):"")+" · "+new Date(last.event.time).toLocaleTimeString("en-GB"):"No fishing actions recorded";
+    $("undo-last-label").textContent=last?(last.key==="recasts"?(last.event.kind??"Recast"):ACTION_LABELS[last.key])+(last.event.weightOz?" · "+formatWeight(last.event.weightOz/16):"")+" · "+new Date(last.event.time).toLocaleTimeString("en-GB"):"No fishing actions recorded";
 }
 function canRecast(){return matchActive()&&!storageBusy&&!loadFailed&&!startupRecoveryPending&&isRecastMethod(currentMethod());}
 function recordRecast(){
     if(!canRecast())return false;
     const time=Date.now();
     const actionOrder=nextActionOrder();
-    (state.recasts??=[]).push({time,hookBait:currentHookBait(),method:currentMethod(),actionOrder,previousAnchor:state.recastStartedAt??null,previousAnchorOrder:state.recastAnchorOrder??null});
+    (state.recasts??=[]).push({time,kind:state.recastStartedAt==null?"Cast":"Recast",hookBait:currentHookBait(),method:currentMethod(),actionOrder,previousAnchor:state.recastStartedAt??null,previousAnchorOrder:state.recastAnchorOrder??null});
     state.recastStartedAt=time;
     state.recastAnchorOrder=actionOrder;
     saveState();updateDisplay();return true;
 }
 function recastClock(match=state,now=Date.now()){
     const anchor=match.recastStartedAt??null;
-    if(anchor===null)return {elapsed:0,caption:"Tap Recast to start"};
+    if(anchor===null)return {elapsed:0,caption:"Tap Cast to start"};
     const indications=[...match.carp,...match.silver,...indicationList(match,"lostFish"),...indicationList(match,"missedBites")].filter(e=>e.time>=anchor&&isRecastMethod(e.method)&&((match.recastAnchorOrder??null)===null||(e.actionOrder??0)>match.recastAnchorOrder));
     const last=indications.reduce((latest,e)=>Math.max(latest,e.time),-1);
     return {elapsed:Math.max(0,now-Math.max(anchor,last)),caption:last>=anchor?"Time since indication":"Time since cast"};
@@ -260,6 +360,7 @@ function recastClock(match=state,now=Date.now()){
 function updateRecastDisplay(){
     $("recast-section").hidden=!matchActive()||!isRecastMethod(currentMethod());
     $("recast-button").disabled=!canRecast();
+    $("recast-label").textContent=state.recastStartedAt==null?"CAST":"RECAST";
     const clock=recastClock();
     const seconds=Math.floor(clock.elapsed/1000);
     $("recast-time").textContent=String(Math.floor(seconds/60)).padStart(2,"0")+":"+String(seconds%60).padStart(2,"0");
@@ -269,8 +370,7 @@ function cycleMethod(){
     if(!canSelectMethod())return;
     const choices=availableMethods(),next=choices[(choices.indexOf(currentMethod())+1)%choices.length];
     if(next===currentMethod())return;
-    if(isRecastMethod(next)&&!isRecastMethod(currentMethod())){state.recastStartedAt=Date.now();state.recastAnchorOrder=null;}
-    else if(!isRecastMethod(next)){state.recastStartedAt=null;state.recastAnchorOrder=null;}
+    state.recastStartedAt=null;state.recastAnchorOrder=null;
     state.method=next;saveState();updateDisplay();
 }
 function updateMethodDisplay(){
@@ -486,7 +586,7 @@ function matchEvents(match) {
         ...indicationList(match,"lostFish").map(f=>({...f,type:"Lost_Fish"})),
         ...indicationList(match,"missedBites").map(f=>({...f,type:"Missed_Bite"})),
         ...baitChanges(match).map(f=>({...f,type:"Hook_Bait_Change"})),
-        ...recastList(match).map(f=>({...f,type:"Recast"}))
+        ...recastList(match).map(f=>({...f,type:f.kind??"Recast"}))
     ].sort((a,b)=>a.time-b.time||compareActions(a,b));
 }
 const INDICATION_CSV_COLUMNS=["Event_Number","Event_Timestamp","Match_Total_Lost_Fish","Match_Total_Missed_Bites"];
@@ -516,14 +616,17 @@ function loadState() {
         const saved = localStorage.getItem(STORAGE_KEY);
 
         if (saved) {
-            const {preparedMatch: draft = null, savedLocations: locations = [], savedMethods: methods = DEFAULT_METHODS, ...savedState} = JSON.parse(saved);
+            const {preparedMatch: draft = null, savedLocations: locations = [], savedMethods: methods = DEFAULT_METHODS, preferences: prefs = FACTORY_PREFS, ...savedState} = JSON.parse(saved);
             if (!validSavedLocations(locations)) throw Error("Invalid saved locations");
             savedLocations=locations;
             if(!validMethods(methods))throw Error("Invalid saved methods");
             savedMethods=mergeMethods(DEFAULT_METHODS,methods);
+            if(validPreferences(prefs))preferences={...prefs};
+            else console.warn("Invalid preferences; factory defaults used without changing match data.");
             if (draft !== null && !validPreparedMatch(draft)) throw new Error("Invalid saved draft");
             if (!validIndications(savedState)||!validBaitState(savedState)||!validMethodState(savedState)||!validRecastState(savedState)||!validActionState(savedState)) throw Error("Invalid saved event data");
             state = savedState;
+            if(matchActive()&&state.recastStartedAt!=null&&state.recastAnchorOrder==null&&!recastList(state).some(e=>e.time===state.recastStartedAt)){state.recastStartedAt=null;state.recastAnchorOrder=null;}
             preparedMatch = draft;
             // Restore temporary weight fields for older saved matches
             state.carpNextWeight = state.carpNextWeight ?? null;
@@ -554,6 +657,7 @@ function loadState() {
         preparedMatch = null;
         savedLocations = [];
         savedMethods=[...DEFAULT_METHODS];
+        preferences={...FACTORY_PREFS};
         loadFailed = true;
         alert("Unable to load saved match data. Existing storage will not be overwritten.");
     }
@@ -565,7 +669,7 @@ function saveState(notify = true) {
     try {
         localStorage.setItem(
             STORAGE_KEY,
-            JSON.stringify({...state, preparedMatch, savedLocations,savedMethods})
+            JSON.stringify({...state, preparedMatch, savedLocations,savedMethods,preferences})
         );
         localSaveFailed = false;
         return true;
@@ -906,9 +1010,7 @@ async function startMatch() {
         const previous = state;
         const previousDraft = preparedMatch;
         state = newMatch();
-        state.carpAverage = previous.carpAverage;
-        state.silverAverage = previous.silverAverage;
-        if (preparedMatch) {
+                if (preparedMatch) {
             state.duration = preparedMatch.duration;
             state.carpAverage = preparedMatch.carpAverage;
             state.silverAverage = preparedMatch.silverAverage;
@@ -1206,7 +1308,7 @@ function setupWeightLongPress(category) {
         event.preventDefault();
     });
 }
-const AUTO_RETURN_OPTIONS=[0,10,15,30,60];
+const AUTO_RETURN_OPTIONS=[0,2,5,10,15,30,60];
 let autoReturnSeconds=10;
 try{const raw=localStorage.getItem(STORAGE_KEY+"_AutoReturn");if(raw!==null&&AUTO_RETURN_OPTIONS.includes(Number(raw)))autoReturnSeconds=Number(raw);}catch(error){}
 let lastScreenActivity=Date.now();
@@ -1352,7 +1454,7 @@ function validTime(t) {
     return Number.isSafeInteger(t) && t >= 0 && t <= 8640000000000000;
 }
 function validBackupState(m) {
-    if (!m || !jsonData(m) || Array.isArray(m) || (Object.hasOwn(m,"preparedMatch") || Object.hasOwn(m,"savedLocations") || Object.hasOwn(m,"savedMethods"))) return false;
+    if (!m || !jsonData(m) || Array.isArray(m) || (Object.hasOwn(m,"preparedMatch") || Object.hasOwn(m,"savedLocations") || Object.hasOwn(m,"savedMethods") || Object.hasOwn(m,"preferences"))) return false;
     if (!(m.startTime === null || validTime(m.startTime)) || !(m.endTime === null || validTime(m.endTime))) return false;
     if (m.endTime !== null && (m.startTime === null || m.endTime < m.startTime)) return false;
     if (!Number.isSafeInteger(m.duration) || m.duration <= 0) return false;
@@ -1369,7 +1471,7 @@ function validateBackup(b) {
     if (!b || !jsonData(b) || b.format !== "ProMatchClickerBackup" || b.version !== 1 ||
         !validTime(b.generatedAt) || !validBackupState(b.currentState) ||
         !(b.draft === null || validPreparedMatch(b.draft)) ||
-        (b.savedLocations !== undefined && !validSavedLocations(b.savedLocations)) || (b.savedMethods!==undefined&&!validMethods(b.savedMethods))) throw Error("Invalid or unsupported backup format");
+        (b.savedLocations !== undefined && !validSavedLocations(b.savedLocations)) || (b.savedMethods!==undefined&&!validMethods(b.savedMethods)) || (b.preferences!==undefined&&!validPreferences(b.preferences))) throw Error("Invalid or unsupported backup format");
     if (b.currentState.startTime !== null && b.currentState.endTime === null && b.draft !== null)
         throw Error("Backup contains both an active match and a prepared draft");
     for (const store of BACKUP_STORES) {
@@ -1462,7 +1564,7 @@ async function createFullBackup() {
         if(!fishingDB)await openFishingDB();
         const stores=await readBackupStores();
         const backup=validateBackup({format:"ProMatchClickerBackup",version:1,generatedAt:Date.now(),
-            currentState:state,draft:preparedMatch,savedLocations,savedMethods,...stores});
+            currentState:state,draft:preparedMatch,savedLocations,savedMethods,preferences,...stores});
         const content=JSON.stringify(backup,null,2);
         const blob=new Blob([content],{type:"application/json"});
         if(blob.size>BACKUP_LIMIT)throw Error("Backup exceeds 25 MB limit");
@@ -1480,16 +1582,19 @@ async function restoreFullBackup(file) {
     try {
         if(file.size>BACKUP_LIMIT)throw Error("Backup exceeds 25 MB limit");
         const backup=validateBackup(JSON.parse(await file.text()));
-        if(!confirm("Import this backup? Existing history will not be overwritten. Conflicting records stop the import."))return;
+        if(!confirm("Import this backup? Existing history will not be overwritten. Conflicting records stop the import. Fish defaults and prediction settings from the backup will replace current preferences if present."))return;
         if(!fishingDB)await openFishingDB();
         const plan=await mergeBackupStores(backup,state,preparedMatch);
-        const previous=state,previousDraft=preparedMatch,previousLocations=savedLocations,previousMethods=savedMethods;
+        const previous=state,previousDraft=preparedMatch,previousLocations=savedLocations,previousMethods=savedMethods,previousPreferences=preferences;
+        if(backup.preferences!==undefined)preferences={...backup.preferences};
         state=plan.nextState;preparedMatch=plan.nextDraft;savedLocations=plan.nextLocations;savedMethods=plan.nextMethods;
         if(!saveState(false)) {
-            state=previous;preparedMatch=previousDraft;savedLocations=previousLocations;savedMethods=previousMethods;
+            state=previous;preparedMatch=previousDraft;savedLocations=previousLocations;savedMethods=previousMethods;preferences=previousPreferences;
             throw Error("History import committed, but local match/draft could not be saved. Existing local state retained. Keep the backup and retry after storage recovers.");
         }
         archivePending=false;
+        if(!preferences.manualPressure){weatherPreview.pressure=null;weatherDraft.pressure=null;}
+        renderPreferences();updateWeatherPreview();
         await updateDatabaseStatus();
         $("backup-status").textContent="Restore complete. "+plan.additions.matches.length+" history records added; existing records retained.";
         if(matchActive()) {
@@ -1569,7 +1674,7 @@ setupWeightLongPress("carp");
 setupWeightLongPress("silver");
 function openSetup() {
     if (matchActive() || storageBusy || loadFailed || startupRecoveryPending) return;
-    const p = preparedMatch || {type:"test",venue:"",lake:"",peg:"",duration:MATCH_DURATION,carpAverage:state.carpAverage,silverAverage:state.silverAverage,clarity:null};
+    const p = preparedMatch || {type:"test",venue:"",lake:"",peg:"",duration:MATCH_DURATION,carpAverage:preferences.carpOz/16,silverAverage:preferences.silverOz/16,clarity:null};
     $("setup-type").value=p.type;
     setSetupValue("peg",p.peg===""?null:p.peg);
     fillLocationChoice("venue",savedLocations.map(v=>v.venue),p.venue);
@@ -1591,6 +1696,7 @@ function openSetup() {
 }
 bindSetupControls();
 bindAutoReturn();
+bindPreferences();bindWeatherPreview();updateWeatherPreview();
 $("setup-type").addEventListener("change",()=>{const v=Number($("setup-duration").value),cfg=setupConfig("duration");setSetupValue("duration",Math.max(cfg.min,Math.ceil(v/cfg.step)*cfg.step));});
 $("setup-form").addEventListener("submit",event=>{
     event.preventDefault();
@@ -1613,7 +1719,7 @@ for(const key of ["hookBaits","feedBaits"]){
 $("setup-dialog").addEventListener("close",()=>{++baitRecallGeneration;});
 $("cancel-setup").addEventListener("click",()=>$("setup-dialog").close());
 $("edit-setup").addEventListener("click",openSetup);
-$("settings-button").addEventListener("click",()=>{renderMethodLibrary();$("new-method-settings").value="";$("settings-dialog").showModal();});
+$("settings-button").addEventListener("click",()=>{renderMethodLibrary();renderPreferences();$("new-method-settings").value="";$("settings-dialog").showModal();});
 $("close-settings").addEventListener("click",()=>$("settings-dialog").close());
 $("create-backup")?.addEventListener("click",createFullBackup);
 $("restore-backup")?.addEventListener("change",event=>{

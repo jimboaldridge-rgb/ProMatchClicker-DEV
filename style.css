@@ -541,3 +541,25 @@ footer p {
 
 /* R8: grouped fishing actions and universal undo */
 #undo-last-action{width:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;min-height:60px;margin-bottom:8px;background:#405467}#undo-last-label{font-size:12px;font-weight:500;color:#d1d5db;overflow-wrap:anywhere}.keepnet-panels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:8px}.keepnet-panels .net-button{margin-top:0}#fishing-selection-hint{color:#ffd166;text-align:center;font-size:13px;margin:8px 0}#fishing-selection-hint[hidden]{display:none}.event-panels button{width:100%}
+
+/* R9 settings and weather indication preview */
+#weather-panel.environment-readings{background:transparent;border:0;padding:0;min-height:44px;text-align:left;width:100%;font-size:11px;line-height:1.9;white-space:nowrap}
+#weather-panel span{display:block}
+#weather-panel:focus-visible{outline:2px solid var(--green);outline-offset:2px}
+#weather-test-label{font-size:9px;color:var(--muted)}
+.pm-dialog{background:#1c2935;color:white;border:1px solid #405363;border-radius:12px;width:94%;max-width:420px;max-height:85dvh;overflow:auto;padding:14px}
+.pm-dialog h2{font-size:20px;color:white}
+.pm-dialog h3,#settings-dialog h3{font-size:16px;margin:14px 0 8px}
+.pm-preview-note{color:#ffd166;font-weight:bold;font-size:14px}
+.pm-weather-list{display:grid;grid-template-columns:1fr auto;gap:7px;font-size:14px}
+.pm-weather-list dt{color:var(--muted)}.pm-weather-list dd{margin:0;text-align:right}
+.pm-setting{margin:10px 0}.pm-setting label{font-size:14px;margin-bottom:5px}
+.pm-stepper{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;gap:5px;align-items:stretch}
+.pm-stepper button{padding:0;font-size:24px;min-height:44px}
+.pm-stepper output{display:flex;align-items:center;justify-content:center;background:#101820;border:1px solid #405363;border-radius:8px;font-weight:bold;font-variant-numeric:tabular-nums}
+.pm-stepper output.pm-disabled{color:#737b85}
+.pm-check{display:flex;align-items:center;gap:8px;font-size:15px}.pm-check input{width:22px;min-height:22px;margin:0}
+.pm-clear{font-size:12px;min-height:34px;width:100%;background:#344454}
+.pm-dialog-actions{display:grid;gap:8px}#weather-save{background:#218c4e}
+#weather-air-value{color:#fb923c}#weather-water-value{color:#60a5fa}#weather-pressure-value:not(.pm-disabled){color:#ffd166}
+#reset-fish-defaults,#reset-scales{width:100%;margin-top:8px}
