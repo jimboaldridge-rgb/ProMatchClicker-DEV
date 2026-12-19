@@ -160,15 +160,15 @@
 
         <div class="event-panels">
 
-            <button id="lost-fish-button" disabled>
+            <div class="event-control"><button id="lost-fish-button" disabled>
                 LOST FISH
                 <span id="lost-fish-count">0</span>
-            </button>
+            </button><button type="button" id="undo-lost-fish" class="undo-event" disabled>Undo lost fish</button></div>
 
-            <button id="missed-bite-button" disabled>
+            <div class="event-control"><button id="missed-bite-button" disabled>
                 MISSED BITE
                 <span id="missed-bite-count">0</span>
-            </button>
+            </button><button type="button" id="undo-missed-bite" class="undo-event" disabled>Undo missed bite</button></div>
 
         </div>
 
@@ -222,7 +222,15 @@
             <button id="export-all-matches">Export All Matches</button>
         </section>
 
-    <dialog id="setup-dialog" style="background:#1c2935;color:white;border:1px solid #405363;border-radius:12px;width:90%;max-width:420px;max-height:85vh;overflow:auto">
+    <dialog id="empty-match-dialog" style="background:#1c2935;color:white;border:1px solid #405363;border-radius:12px;width:90%;max-width:420px;padding:18px">
+<h2 style="font-size:20px;color:white">No fishing activity recorded</h2>
+<p>Abort this empty match to discard it without saving to history, or end it to keep a genuine blank session. Your previous match history is not affected.</p>
+<div style="display:grid;gap:8px">
+<button type="button" id="empty-match-abort" style="background:#b52c32;min-height:46px">Abort Match</button>
+<button type="button" id="empty-match-end" style="background:#286eb5;min-height:46px">End Match — Save Blank</button>
+<button type="button" id="empty-match-cancel" style="min-height:46px">Cancel — Continue Fishing</button>
+</div></dialog>
+<dialog id="setup-dialog" style="background:#1c2935;color:white;border:1px solid #405363;border-radius:12px;width:90%;max-width:420px;max-height:85vh;overflow:auto">
 <form id="setup-form">
 <h2>Pre-Match Setup</h2>
 <label>Match type<select id="setup-type"><option value="competition">Competition Match</option><option value="practice">Practice Match</option><option value="test">App Test</option></select></label>
@@ -311,7 +319,7 @@
 
     <footer>
 <p id="database-status">Database: Initialising...</p>
-        <p>ProMatchClicker DEV v0.2.5 PREVIEW R3</p>
+        <p>ProMatchClicker DEV v0.2.5 PREVIEW R4</p>
         <p id="app-status">Initial setup</p>
     </footer>
 

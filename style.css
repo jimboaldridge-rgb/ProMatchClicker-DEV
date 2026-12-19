@@ -506,3 +506,9 @@ footer p {
     font-size: 11px;
     margin-right: 3px;
 }
+
+/* Indication controls: separate undo buttons, same main-screen colours. */
+.event-control{min-width:0;display:grid;gap:4px}
+.event-control>button{width:100%}
+.event-control>.undo-event{min-height:44px;justify-content:center;background:#344454;font-size:12px;padding:6px}
+.event-control>button:disabled{opacity:.45}

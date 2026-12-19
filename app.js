@@ -16,7 +16,9 @@ function newMatch() {
         silverNextWeight: null,
 
         carp: [],
-        silver: []
+        silver: [],
+        lostFish: [],
+        missedBites: []
     };
 }
 let state = newMatch();
@@ -209,6 +211,70 @@ async function ensureArchived() {
     await updateDatabaseStatus();
 }
 
+
+const INDICATION_TYPES={lostFish:"Lost_Fish",missedBites:"Missed_Bite"};
+function indicationList(match,key) {return match[key]??[];}
+function validIndications(match) {
+    return Object.keys(INDICATION_TYPES).every(key=>!Object.hasOwn(match,key)||
+        Array.isArray(match[key])&&(match.startTime!==null||match[key].length===0)&&
+        match[key].every(event=>event&&typeof event==="object"&&validTime(event.time)));
+}
+function hasActivity(match=state) {
+    return match.carp.length+match.silver.length+indicationList(match,"lostFish").length+indicationList(match,"missedBites").length>0;
+}
+function canRecordIndication(key) {
+    return Object.hasOwn(INDICATION_TYPES,key)&&matchActive()&&!storageBusy&&!loadFailed&&!startupRecoveryPending;
+}
+function addIndication(key) {
+    if(!canRecordIndication(key))return;
+    (state[key]??=[]).push({time:Date.now()});
+    saveState();
+    updateDisplay();
+}
+function undoIndication(key) {
+    if(!canRecordIndication(key)||!indicationList(state,key).length)return;
+    state[key].pop();
+    saveState();
+    updateDisplay();
+}
+function updateIndicationDisplay() {
+    for(const [key,id] of [["lostFish","lost-fish"],["missedBites","missed-bite"]]) {
+        const count=indicationList(state,key).length;
+        $(id+"-count").textContent=count;
+        $(id+"-button").disabled=!canRecordIndication(key);
+        $("undo-"+id).disabled=!canRecordIndication(key)||count===0;
+    }
+}
+function matchEvents(match) {
+    return [
+        ...match.carp.map(f=>({...f,category:"Carp/F1",type:"Catch"})),
+        ...match.silver.map(f=>({...f,category:"Silver",type:"Catch"})),
+        ...indicationList(match,"lostFish").map(f=>({time:f.time,type:"Lost_Fish"})),
+        ...indicationList(match,"missedBites").map(f=>({time:f.time,type:"Missed_Bite"}))
+    ].sort((a,b)=>a.time-b.time);
+}
+const INDICATION_CSV_COLUMNS=["Event_Number","Event_Timestamp","Match_Total_Lost_Fish","Match_Total_Missed_Bites"];
+function indicationCSV(match,event=null,index=null) {
+    return [index??"",event?new Date(event.time).toISOString():"",indicationList(match,"lostFish").length,indicationList(match,"missedBites").length];
+}
+async function abortEmptyMatch() {
+    if(!matchActive()||storageBusy||loadFailed||startupRecoveryPending||hasActivity())return false;
+    const previous=state,previousDraft=preparedMatch;
+    const draft=validPreparedMatch(previous.matchSetup??null)?{...previous.matchSetup}:null;
+    state={...newMatch(),duration:draft?.duration??previous.duration,carpAverage:previous.carpAverage,silverAverage:previous.silverAverage};
+    preparedMatch=draft;
+    if(!saveState(false)) {
+        state=previous;preparedMatch=previousDraft;
+        updateDisplay();
+        alert("Abort not saved. The match is still active. Keep the app open and retry.");
+        return false;
+    }
+    archivePending=false;
+    setStorageBusy(true);
+    try {await releaseWakeLock();} finally {setStorageBusy(false);}
+    return true;
+}
+
 function loadState() {
     try {
         const saved = localStorage.getItem(STORAGE_KEY);
@@ -218,6 +284,7 @@ function loadState() {
             if (!validSavedLocations(locations)) throw Error("Invalid saved locations");
             savedLocations=locations;
             if (draft !== null && !validPreparedMatch(draft)) throw new Error("Invalid saved draft");
+            if (!validIndications(savedState)) throw Error("Invalid saved indication data");
             state = savedState;
             preparedMatch = draft;
             // Restore temporary weight fields for older saved matches
@@ -401,6 +468,7 @@ const silverWeight = totalWeight(state.silver);
 
     $("total-fish").textContent =
         `${carpCount + silverCount} Fish`;
+    updateIndicationDisplay();
 
     $("carp-last").textContent =
         sinceLast(state.carp);
@@ -607,7 +675,16 @@ function undoCatch(category) {
 
 async function endMatch() {
     if (!matchActive() || storageBusy || loadFailed || startupRecoveryPending) return;
+    if (!hasActivity()) {
+        if (!$("empty-match-dialog").open) $("empty-match-dialog").showModal();
+        return;
+    }
     if (!confirm("Are you sure you want to end the match?")) return;
+    return finishMatch();
+}
+
+async function finishMatch() {
+    if (!matchActive() || storageBusy || loadFailed || startupRecoveryPending) return;
     setStorageBusy(true);
     state.endTime = Date.now();
     archivePending = true;
@@ -631,48 +708,15 @@ function exportCSV(emergency = false) {
         return;
     }
 
-    const catches = [
-    ...state.carp.map(fish => ({
-        time: fish.time,
-        category: "Carp/F1",
-        weight: fish.weightOz / 16
-    })),
-    ...state.silver.map(fish => ({
-        time: fish.time,
-        category: "Silver",
-        weight: fish.weightOz / 16
-    }))
-].sort((a, b) => a.time - b.time);
-
-    const rows = [
-        [
-            "Match_Start",
-            "Match_End",
-            "Catch_Number",
-            "Catch_Timestamp",
-            "Category",
-            "Estimated_Weight_lb",
-            "Elapsed_Seconds",
-            ...MATCH_SETUP_COLUMNS
-        ].join(",")
-    ];
-
-    catches.forEach((fish, index) => {
-        rows.push([
-            new Date(state.startTime).toISOString(),
-            state.endTime
-                ? new Date(state.endTime).toISOString()
-                : "",
-            index + 1,
-            new Date(fish.time).toISOString(),
-            fish.category,
-            fish.weight,
-            Math.floor(
-                (fish.time - state.startTime) / 1000
-            ),
-            ...matchSetupCSV(state)
-        ].join(","));
+    const events=matchEvents(state);
+    const common=[new Date(state.startTime).toISOString(),state.endTime!==null?new Date(state.endTime).toISOString():""];
+    const rows=[["Match_Start","Match_End","Catch_Number","Catch_Timestamp","Category","Estimated_Weight_lb","Elapsed_Seconds",...MATCH_SETUP_COLUMNS,"Record_Type",...INDICATION_CSV_COLUMNS].join(",")];
+    let catchNumber=0;
+    events.forEach((event,index)=>{
+        const caught=event.type==="Catch";
+        rows.push([...common,caught?++catchNumber:"",caught?new Date(event.time).toISOString():"",event.category??"",caught?event.weightOz/16:"",Math.floor((event.time-state.startTime)/1000),...matchSetupCSV(state),event.type,...indicationCSV(state,event,index+1)].join(","));
     });
+    if(!events.length)rows.push([...common,"","","","","",...matchSetupCSV(state),"Match_Summary",...indicationCSV(state)].join(","));
 
     const blob = new Blob(
         [rows.join("\r\n")],
@@ -732,62 +776,21 @@ async function exportAllMatches() {
             "Match_Total_Fish",
             "Match_Total_Weight_lb",
             "Record_Type",
-            ...MATCH_SETUP_COLUMNS
+            ...MATCH_SETUP_COLUMNS,
+            ...INDICATION_CSV_COLUMNS
         ].join(",")];
 
         matches.forEach(match => {
 
-            const catches = [
-                ...match.carp.map(fish => ({
-                    ...fish,
-                    category: "Carp/F1"
-                })),
-                ...match.silver.map(fish => ({
-                    ...fish,
-                    category: "Silver"
-                }))
-            ].sort((a, b) => a.time - b.time);
-
-            const totalOz = catches.reduce(
-                (total, fish) => total + fish.weightOz,
-                0
-            );
-
-            const common = [
-                match.matchId,
-                new Date(match.startTime).toISOString(),
-                new Date(match.endTime).toISOString(),
-                Math.floor(
-                    (match.endTime - match.startTime) / 1000
-                )
-            ];
-
-            rows.push([
-                ...common,
-                "", "", "", "", "", "",
-                catches.length,
-                totalOz / 16,
-                "Match_Summary",
-                ...matchSetupCSV(match)
-            ].join(","));
-
-            catches.forEach((fish, index) => {
-
-                rows.push([
-                    ...common,
-                    index + 1,
-                    new Date(fish.time).toISOString(),
-                    fish.category,
-                    fish.weightOz / 16,
-                    fish.weightOz,
-                    Math.floor(
-                        (fish.time - match.startTime) / 1000
-                    ),
-                    catches.length,
-                    totalOz / 16,
-                    "Catch",
-                    ...matchSetupCSV(match)
-                ].join(","));
+            const events=matchEvents(match);
+            const totalFish=match.carp.length+match.silver.length;
+            const totalOz=[...match.carp,...match.silver].reduce((total,fish)=>total+fish.weightOz,0);
+            const common=[match.matchId,new Date(match.startTime).toISOString(),new Date(match.endTime).toISOString(),Math.floor((match.endTime-match.startTime)/1000)];
+            rows.push([...common,"","","","","","",totalFish,totalOz/16,"Match_Summary",...matchSetupCSV(match),...indicationCSV(match)].join(","));
+            let catchNumber=0;
+            events.forEach((event,index)=>{
+                const caught=event.type==="Catch";
+                rows.push([...common,caught?++catchNumber:"",caught?new Date(event.time).toISOString():"",event.category??"",caught?event.weightOz/16:"",caught?event.weightOz:"",Math.floor((event.time-match.startTime)/1000),totalFish,totalOz/16,event.type,...matchSetupCSV(match),...indicationCSV(match,event,index+1)].join(","));
             });
         });
 
@@ -965,6 +968,7 @@ function showResumeMatch() {
             <p>Carp / F1s: ${state.carp.length}</p>
             <p>Silvers: ${state.silver.length}</p>
             <p>Total fish: ${fishCount}</p>
+            <p>Lost fish: ${indicationList(state,"lostFish").length} · Missed bites: ${indicationList(state,"missedBites").length}</p>
 
             <h2>${formatWeight(weight)}</h2>
 
@@ -1038,7 +1042,7 @@ function validBackupState(m) {
     if (!["carpAverage","silverAverage"].every(k=>Number.isFinite(m[k]) && m[k]>0)) return false;
     if (!["carpNextWeight","silverNextWeight"].every(k=>m[k]===null || Number.isFinite(m[k]) && m[k]>0)) return false;
     if (m.matchSetup !== undefined && !validPreparedMatch(m.matchSetup)) return false;
-    return ["carp","silver"].every(k=>Array.isArray(m[k]) && (m.startTime!==null || m[k].length===0) &&
+    return validIndications(m) && ["carp","silver"].every(k=>Array.isArray(m[k]) && (m.startTime!==null || m[k].length===0) &&
         m[k].every(f=>f && validTime(f.time) && Number.isSafeInteger(f.weightOz) && f.weightOz>0));
 }
 function archiveState(m) {
@@ -1066,7 +1070,7 @@ function validateBackup(b) {
 }
 function sameArchive(a,b) {
     const {archivedAt:ignoredA,...x}=a, {archivedAt:ignoredB,...y}=b;
-    return sameData(x,y);
+    return sameData({lostFish:[],missedBites:[],...x},{lostFish:[],missedBites:[],...y});
 }
 // Plan additions without overwriting any existing database record or prepared match.
 function planBackupRestore(b, existing, current, draft, locations=savedLocations) {
@@ -1209,6 +1213,13 @@ $("add-silver").addEventListener("click", () => {
     addCatch("silver");
 });
 
+$("lost-fish-button").addEventListener("click",()=>addIndication("lostFish"));
+$("missed-bite-button").addEventListener("click",()=>addIndication("missedBites"));
+$("undo-lost-fish").addEventListener("click",()=>undoIndication("lostFish"));
+$("undo-missed-bite").addEventListener("click",()=>undoIndication("missedBites"));
+$("empty-match-abort").addEventListener("click",()=>{$("empty-match-dialog").close();abortEmptyMatch();});
+$("empty-match-end").addEventListener("click",()=>{$("empty-match-dialog").close();finishMatch();});
+$("empty-match-cancel").addEventListener("click",()=>$("empty-match-dialog").close());
 $("undo-carp").addEventListener("click", () => {
     undoCatch("carp");
 });
