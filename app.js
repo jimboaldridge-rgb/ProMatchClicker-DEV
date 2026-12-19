@@ -473,12 +473,13 @@ function choicesReady(p){return !!p&&validBaitList(p.hookBaits??[])&&validMethod
 function pegReady(p) {
     return !!p && (p.type==="test" || /^[1-9]\d*$/.test(p.peg.trim()) && Number.isSafeInteger(Number(p.peg)));
 }
-function savePreparedMatch(p, remember=true) {
+function savePreparedMatch(p, remember=true, gps=null) {
     if (matchActive() || storageBusy || loadFailed || startupRecoveryPending || !validPreparedMatch(p)) return false;
     const previous = preparedMatch, previousLocations=savedLocations;
     preparedMatch = {...p,rememberLocation:remember};
     const same=previous&&locationKey(previous.venue)===locationKey(p.venue)&&locationKey(previous.lake)===locationKey(p.lake)&&wxPostcode(previous.postcode)===wxPostcode(p.postcode);
     preparedMatch.weather=same&&previous.weather?previous.weather:wxNew(p);
+    if(wxCoords(gps))preparedMatch.weather={...preparedMatch.weather,coords:gps};
     if (remember && p.venue.trim()) {savedLocations=mergeLocations(savedLocations,[{venue:p.venue,lakes:p.lake.trim()?[p.lake]:[],postcode:wxPostcode(p.postcode)}]);savedLocations=savedLocations.map(v=>locationKey(v.venue)===locationKey(p.venue)&&wxPostcode(v.postcode)!==wxPostcode(p.postcode)?{venue:v.venue,lakes:v.lakes,postcode:wxPostcode(p.postcode)}:v);}
     if (!saveState()) {
         preparedMatch = previous;
@@ -1659,6 +1660,7 @@ function openSetup() {
     $("new-method-setup").value="";
     ++baitRecallGeneration;$("bait-recall-status").textContent="";
     $("setup-dialog").showModal();
+    wxBeginSetupGPS();
 }
 bindSetupControls();
 bindAutoReturn();
@@ -1668,7 +1670,8 @@ $("setup-form").addEventListener("submit",event=>{
     event.preventDefault();
     if (matchActive() || storageBusy || loadFailed || startupRecoveryPending) return;
     const draft={postcode:wxPostcode($("setup-postcode").value),matchDate:$("setup-date").value,type:$("setup-type").value,venue:readLocationChoice("venue"),lake:readLocationChoice("lake"),peg:$("setup-peg").value.trim(),duration:Number($("setup-duration").value)*60000,carpAverage:Number($("setup-carp").value)/16,silverAverage:Number($("setup-silver").value)/16,clarity:$("setup-clarity").value===""?null:Number($("setup-clarity").value),waterTempC:$("setup-water-temp").value===""?null:Number($("setup-water-temp").value),airTempC:$("setup-air-temp").value===""?null:Number($("setup-air-temp").value),hookBaits:readBaitChoices("hookBaits"),feedBaits:readBaitChoices("feedBaits"),methods:readBaitChoices("methods"),keepnetLimitLb:Number($("setup-keepnet-limit").value)};
-    if (savePreparedMatch(draft,$("setup-remember-location").checked)) {$("setup-dialog").close();wxRefresh(preparedMatch,true);}
+    const gps=wxSetupGPSFor(draft);
+    if (savePreparedMatch(draft,$("setup-remember-location").checked,gps)) {if(gps)wxSaveCatalog(preparedMatch,gps);$("setup-dialog").close();wxRefresh(preparedMatch,true);}
     else alert("Setup not saved. Your previous preparation is retained. Please retry.");
 });
 $("setup-venue").addEventListener("change",()=>{showNewLocation("venue");$("setup-postcode").value=savedLocations.find(v=>locationKey(v.venue)===locationKey(readLocationChoice("venue")))?.postcode??"";refreshLakeChoices();recallVenueBaits();});
