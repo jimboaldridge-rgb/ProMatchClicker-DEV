@@ -73,6 +73,23 @@ const WEATHER_STEPS=[["pressure",925.6,1053.6," hPa"],["air",-10,40,"°C"],["wat
 function weatherIndication(pressure,water,p=preferences){
     return {depth:pressure>=p.fdiMidHigh?"Shallow":"Bottom",depthColor:pressure<p.fdiLow||pressure>p.fdiHigh?"#ef4444":pressure>=p.fdiMidLow&&pressure<p.fdiMidHigh?"#f59e0b":"#4ade80",feedingColor:water<p.ffiLow||water>p.ffiHigh||water<p.ffiCold?"#ef4444":water<p.ffiWarm?"#f59e0b":"#4ade80",temperatureBand:water<p.ffiCold?"Difficult":water<p.ffiWarm?"Transitional":"Warmer"};
 }
+/* R21: absent results on legacy completed matches remain legacy, not pending. */
+function resultsPending(m=state){return m?.endTime!=null&&m.results?.status==="pending";}
+function validResultOz(v){return Number.isSafeInteger(v)&&v>=0;}
+function validResults(m){
+    const r=m.results;
+    if(r===undefined)return true;
+    if(!r||m.endTime==null||m.startTime==null)return false;
+    if(r.status==="pending")return Object.keys(r).length===1;
+    return r.status==="confirmed"&&validTime(r.confirmedAt)&&r.confirmedAt>=m.endTime&&validResultOz(r.ownOz)&&
+        (r.position===null||Number.isSafeInteger(r.position)&&r.position>=1)&&Array.isArray(r.topOz)&&r.topOz.length===3&&
+        r.topOz.every(v=>v===null||validResultOz(v))&&(!(r.position>=1&&r.position<=3)||r.topOz[r.position-1]===r.ownOz);
+}
+const RESULT_CSV_COLUMNS=["Results_Status","Confirmed_Weight_lb","Confirmed_Weight_oz","Final_Position","First_Place_Weight_lb","First_Place_Weight_oz","Second_Place_Weight_lb","Second_Place_Weight_oz","Third_Place_Weight_lb","Third_Place_Weight_oz","Results_Confirmed_At"];
+function resultCSV(m){
+    const r=m.results,weight=v=>v==null?["",""]:[v/16,v];
+    return r?.status==="confirmed"?["confirmed",...weight(r.ownOz),r.position??"",...r.topOz.flatMap(weight),new Date(r.confirmedAt).toISOString()]:[r?.status??(m.endTime!=null?"legacy":""),...Array(10).fill("")];
+}
 function newMatch() {
     return {
         startTime: null,
@@ -669,7 +686,7 @@ function pegReady(p) {
     return !!p && (p.type==="test" || /^[1-9]\d*$/.test(p.peg.trim()) && Number.isSafeInteger(Number(p.peg)));
 }
 function savePreparedMatch(p, remember=true, gps=null) {
-    if (matchActive() || storageBusy || loadFailed || startupRecoveryPending || !validPreparedMatch(p)) return false;
+    if (matchActive() || resultsPending() || storageBusy || loadFailed || startupRecoveryPending || !validPreparedMatch(p)) return false;
     const previous = preparedMatch, previousLocations=savedLocations;
     preparedMatch = {...p,rememberLocation:remember};
     const same=previous&&locationKey(previous.venue)===locationKey(p.venue)&&locationKey(previous.lake)===locationKey(p.lake)&&wxPostcode(previous.postcode)===wxPostcode(p.postcode);
@@ -702,7 +719,18 @@ async function ensureArchived() {
     if (state.startTime === null || state.endTime === null) return;
     const snapshot = { ...JSON.parse(JSON.stringify(state)), matchId: new Date(state.startTime).toISOString(), archivedAt: Date.now(), dataVersion: 1 };
     const matches = await getAllMatchesFromDB();
-    if (!matches.some(match => match.matchId === snapshot.matchId)) await saveMatchToDB(snapshot);
+    const existing=matches.find(match=>match.matchId===snapshot.matchId);
+    if(!existing)await saveMatchToDB(snapshot);
+    else if(resultsPending(existing)&&snapshot.results?.status==="confirmed"){
+        const {results:oldResults,...oldData}=existing,{results:newResults,...newData}=snapshot;
+        if(!sameArchive(oldData,newData))throw Error("Pending match archive differs; confirmation not overwritten");
+        await saveMatchToDB(snapshot);
+    }else if(resultsPending(snapshot)&&existing.results?.status==="confirmed"){
+        const {results:oldResults,...oldData}=existing,{results:newResults,...newData}=snapshot;
+        if(!sameArchive(oldData,newData))throw Error("Confirmed archive differs; recovery stopped");
+        const previous=state;state={...state,results:existing.results};
+        if(!saveState(false)){state=previous;throw Error("Could not recover confirmed results");}
+    }
     archivePending = false;
     await updateDatabaseStatus();
 }
@@ -806,7 +834,7 @@ function loadState() {
             if(validPreferences(prefs))preferences={...FACTORY_PREFS,...prefs,windSettings:windUpgrade(prefs.windSettings)};
             else console.warn("Invalid preferences; factory defaults used without changing match data.");
             if (draft !== null && !validPreparedMatch(draft)) throw new Error("Invalid saved draft");
-            if (!wxValid(savedState.weather)||!validIndications(savedState)||!validBaitState(savedState)||!validMethodState(savedState)||!validRecastState(savedState)||!validActionState(savedState)||!validNetTactics(savedState)) throw Error("Invalid saved event data");
+            if (!wxValid(savedState.weather)||!validIndications(savedState)||!validBaitState(savedState)||!validMethodState(savedState)||!validRecastState(savedState)||!validActionState(savedState)||!validNetTactics(savedState)||!validResults(savedState)) throw Error("Invalid saved event data");
             state = savedState;
             if(matchActive()&&state.recastStartedAt!=null&&state.recastAnchorOrder==null&&!recastList(state).some(e=>e.time===state.recastStartedAt)){state.recastStartedAt=null;state.recastAnchorOrder=null;}
             preparedMatch = draft;
@@ -1019,7 +1047,7 @@ function updateTimer() {
 
 function updateDisplay() {
     wxRender();
-    $("export-weather").disabled=matchActive()||storageBusy||state.endTime===null;$("export-all-weather").disabled=matchActive()||storageBusy;
+    $("export-weather").disabled=matchActive()||resultsPending()||storageBusy||state.endTime===null;$("export-all-weather").disabled=matchActive()||resultsPending()||storageBusy;
            $("carp-average").textContent =
         formatWeight(
             state.carpNextWeight ?? state.carpAverage
@@ -1088,30 +1116,32 @@ const silverWeight = totalWeight(state.silver);
 
     const waitingForPeg = !matchActive() && !!preparedMatch && !pegReady(preparedMatch);
     const waitingForChoices = !matchActive() && !!preparedMatch && !choicesReady(preparedMatch);
-    const waiting=waitingForPeg||waitingForChoices;
-    $("start-match").disabled = !pegReady(preparedMatch)||!choicesReady(preparedMatch)||matchActive()||storageBusy||loadFailed||startupRecoveryPending;
+    const pending=resultsPending(),waiting=!pending&&(waitingForPeg||waitingForChoices);
+    $("start-match").disabled = !pegReady(preparedMatch)||!choicesReady(preparedMatch)||matchActive()||pending||storageBusy||loadFailed||startupRecoveryPending;
     $("add-carp").disabled = !canRecordFishing();
     $("add-silver").disabled = !canRecordFishing();
+    for(const k of NET_CATEGORIES)for(const suffix of ["minus","plus"])$(k+"-weight-"+suffix).disabled=state.endTime!==null||storageBusy||loadFailed||startupRecoveryPending;
     $("end-match").disabled = storageBusy || loadFailed || startupRecoveryPending || waiting;
-    $("end-match").textContent = matchActive() ? "End Match" : waitingForPeg ? "Awaiting peg draw" : waitingForChoices ? "Select bait and method" : preparedMatch ? "Start Match" : "Pre-Match Setup";
+    $("end-match").textContent = matchActive() ? "End Match" : pending ? "Awaiting Confirmation" : waitingForPeg ? "Awaiting peg draw" : waitingForChoices ? "Select bait and method" : preparedMatch ? "Start Match" : "Pre-Match Setup";
     $("end-match").classList.toggle("waiting-peg",waiting);
+    $("end-match").classList.toggle("awaiting-confirmation",pending);
     $("end-match").classList.toggle("awaiting-draw",waitingForPeg);
     $("peg-waiting").classList.toggle("awaiting-draw",waitingForPeg);
-    $("end-match").style.backgroundColor = matchActive() ? "#b52c32" : waiting ? "#76501b" : preparedMatch ? "#218c4e" : "#286eb5";
+    $("end-match").style.backgroundColor = matchActive() ? "#b52c32" : pending ? "#b45309" : waiting ? "#76501b" : preparedMatch ? "#218c4e" : "#286eb5";
     $("peg-waiting").hidden=!waiting;
     $("peg-waiting").textContent=waitingForPeg?"Awaiting peg draw — open Pre-Match Details to select your peg.":"Open Pre-Match Details and choose at least one hook bait and fishing method." ;
-    $("edit-setup").hidden = matchActive() || !preparedMatch;
+    $("edit-setup").hidden = matchActive() || pending || !preparedMatch;
     $("edit-setup").style.display = $("edit-setup").hidden ? "none" : "";
     $("edit-setup").disabled = storageBusy || loadFailed || startupRecoveryPending;
     $("settings-button").disabled = storageBusy;
     if ($("create-backup")) $("create-backup").disabled = storageBusy || loadFailed || startupRecoveryPending;
-    if ($("clear-test-history")) $("clear-test-history").disabled=storageBusy||matchActive()||loadFailed||startupRecoveryPending||localSaveFailed;
-    if ($("restore-backup")) $("restore-backup").disabled = storageBusy || matchActive() || loadFailed || startupRecoveryPending || localSaveFailed;
+    if ($("clear-test-history")) $("clear-test-history").disabled=storageBusy||matchActive()||pending||loadFailed||startupRecoveryPending||localSaveFailed;
+    if ($("restore-backup")) $("restore-backup").disabled = storageBusy || matchActive() || pending || loadFailed || startupRecoveryPending || localSaveFailed;
 $("export-match").disabled =
-    state.endTime === null || storageBusy;
+    state.endTime === null || pending || storageBusy;
 
 $("export-all-matches").disabled =
-    matchActive() || storageBusy;
+    matchActive() || pending || storageBusy;
     const warning = $("storage-warning");
     if (warning) {
         warning.hidden = !(localSaveFailed || loadFailed || startupRecoveryPending && !storageBusy);
@@ -1132,6 +1162,8 @@ $("export-all-matches").disabled =
             remaining <= 0
                 ? "Match time reached — end match manually"
                 : "Match active — data saved locally";
+    } else if (pending) {
+        $("app-status").textContent="Match ended — awaiting official results";
     } else if (state.endTime !== null) {
         $("app-status").textContent =
             "Match completed — export your results";
@@ -1197,7 +1229,7 @@ async function releaseWakeLock() {
 }
 
 async function startMatch() {
-    if (!pegReady(preparedMatch) || !choicesReady(preparedMatch) || matchActive() || storageBusy || loadFailed || startupRecoveryPending) return;
+    if (!pegReady(preparedMatch) || !choicesReady(preparedMatch) || matchActive() || resultsPending() || storageBusy || loadFailed || startupRecoveryPending) return;
     unlockTickAudio();
     setStorageBusy(true);
     try {
@@ -1278,23 +1310,80 @@ async function endMatch() {
 async function finishMatch() {
     if (!matchActive() || storageBusy || loadFailed || startupRecoveryPending) return;
     setStorageBusy(true);
-    state.endTime = Date.now();
+    const previous=state;
+    state={...state,endTime:Date.now(),results:{status:"pending"}};
+    if(!saveState()){state=previous;setStorageBusy(false);return;}
     archivePending = true;
-    saveState();
     releaseWakeLock();
     try {
         await ensureArchived();
     } catch (error) {
         console.error("Match archive failed:", error);
-        alert("History backup failed. Keep the app open if local saving also failed. Export the current match or retry Export All.");
+        alert("History backup failed. Match end is saved locally. Confirm results to retry history backup; you can also create a full backup.");
     } finally {
         setStorageBusy(false);
     }
 }
 
+/* Official weigh-in entry. Blank optional fields differ from an explicit zero. */
+function readResultWeight(lb,oz){
+    lb=String(lb).trim();oz=String(oz).trim();
+    if(!lb&&!oz)return null;
+    if((lb&&!/^\d+$/.test(lb))||(oz&&!/^\d+$/.test(oz))||Number(oz)>15)throw Error("Enter whole pounds and 0–15 ounces.");
+    const total=Number(lb)*16+Number(oz);if(!validResultOz(total))throw Error("Weight is outside the supported range.");return total;
+}
+function resultPosition(raw){
+    raw=String(raw).trim();if(!raw)return null;
+    const n=Number(raw);if(!/^\d+$/.test(raw)||!Number.isSafeInteger(n)||n<1)throw Error("Enter a positive whole finishing position or leave it blank.");return n;
+}
+function buildResults(ownOz,position,topOz,confirmedAt){
+    return {status:"confirmed",ownOz,position,topOz:topOz.map((v,i)=>position===i+1?ownOz:v),confirmedAt};
+}
+const RESULT_KEYS=["own","first","second","third"];
+let resultManualWeights=[["",""],["",""],["",""]],resultLinked=-1;
+function renderResultLink(){
+    let position=null;try{position=resultPosition($("result-position").value);}catch{}
+    const next=position>=1&&position<=3?position-1:-1;
+    if(resultLinked!==next){
+        if(resultLinked>=0){const k=RESULT_KEYS[resultLinked+1];for(const [j,u] of ["lb","oz"].entries())$("result-"+k+"-"+u).value=resultManualWeights[resultLinked][j];}
+        if(next>=0){const k=RESULT_KEYS[next+1];resultManualWeights[next]=["lb","oz"].map(u=>$("result-"+k+"-"+u).value);}
+        resultLinked=next;
+    }
+    for(let i=0;i<3;i++){
+        const k=RESULT_KEYS[i+1],linked=i===next;
+        $("result-"+k+"-linked").hidden=!linked;
+        for(const u of ["lb","oz"]){const el=$("result-"+k+"-"+u);el.disabled=linked;if(linked)el.value=$("result-own-"+u).value;}
+    }
+}
+function openMatchResults(){
+    if(!resultsPending()||storageBusy||loadFailed||startupRecoveryPending)return;
+    resultLinked=-1;resultManualWeights=[["",""],["",""],["",""]];
+    for(const k of RESULT_KEYS)for(const u of ["lb","oz"])$("result-"+k+"-"+u).value="";
+    $("result-position").value="";$("result-error").textContent="";
+    $("result-estimated").textContent=formatWeight(totalWeight(state.carp)+totalWeight(state.silver));
+    renderResultLink();$("match-results-dialog").showModal();
+}
+async function confirmMatchResults(){
+    if(!resultsPending()||storageBusy||loadFailed||startupRecoveryPending)return;
+    let result;
+    try{
+        const read=k=>readResultWeight($("result-"+k+"-lb").value,$("result-"+k+"-oz").value);
+        const own=read("own");if(own===null)throw Error("Enter your confirmed weight, including 0 for a blank match.");
+        const position=resultPosition($("result-position").value);
+        result=buildResults(own,position,RESULT_KEYS.slice(1).map((k,i)=>position===i+1?own:read(k)),Date.now());
+        if(!validResults({...state,results:result}))throw Error("Invalid match results.");
+    }catch(e){$("result-error").textContent=e.message;return;}
+    setStorageBusy(true);
+    const previous=state;state={...state,results:result};
+    if(!saveState(false)){state=previous;$("result-error").textContent="Results could not be saved. Please retry.";setStorageBusy(false);return;}
+    archivePending=true;
+    $("match-results-dialog").close();
+    try{await ensureArchived();}catch(e){alert("Confirmed results saved locally, but history backup failed. Retry Export All Matches or create a full backup.");}
+    finally{setStorageBusy(false);}
+}
 function exportCSV(emergency = false) {
     emergency = emergency === true;
-    if (storageBusy || (matchActive() && !(emergency && localSaveFailed))) return;
+    if (storageBusy || (resultsPending()||matchActive()) && !(emergency && localSaveFailed)) return;
     if (state.startTime === null) {
         alert("No match data to export.");
         return;
@@ -1303,13 +1392,13 @@ function exportCSV(emergency = false) {
     const events=matchEvents(state);
     const bt=biteTimeSeries(events,state.startTime);
     const common=[new Date(state.startTime).toISOString(),state.endTime!==null?new Date(state.endTime).toISOString():""];
-    const rows=[["Match_Start","Match_End","Catch_Number","Catch_Timestamp","Category","Estimated_Weight_lb","Elapsed_Seconds",...MATCH_SETUP_COLUMNS,"Record_Type",...INDICATION_CSV_COLUMNS,...BAIT_CSV_COLUMNS,...WX_EVENT_COLUMNS,...EXTRA_EVENT_COLUMNS,...BT_CSV_COLUMNS].join(",")];
+    const rows=[["Match_Start","Match_End","Catch_Number","Catch_Timestamp","Category","Estimated_Weight_lb","Elapsed_Seconds",...MATCH_SETUP_COLUMNS,"Record_Type",...INDICATION_CSV_COLUMNS,...BAIT_CSV_COLUMNS,...WX_EVENT_COLUMNS,...EXTRA_EVENT_COLUMNS,...BT_CSV_COLUMNS,...RESULT_CSV_COLUMNS].join(",")];
     let catchNumber=0;
     events.forEach((event,index)=>{
         const caught=event.type==="Catch";
-        rows.push([...common,caught?++catchNumber:"",caught?new Date(event.time).toISOString():"",event.category??"",caught?event.weightOz/16:"",Math.floor((event.time-state.startTime)/1000),...matchSetupCSV(state),event.type,...indicationCSV(state,event,index+1),...baitCSV(state,event),...wxEventCSV(event),...extraEventCSV(event),...bt.rows[index]].join(","));
+        rows.push([...common,caught?++catchNumber:"",caught?new Date(event.time).toISOString():"",event.category??"",caught?event.weightOz/16:"",Math.floor((event.time-state.startTime)/1000),...matchSetupCSV(state),event.type,...indicationCSV(state,event,index+1),...baitCSV(state,event),...wxEventCSV(event),...extraEventCSV(event),...bt.rows[index],...resultCSV(state)].join(","));
     });
-    if(!events.length)rows.push([...common,"","","","","",...matchSetupCSV(state),"Match_Summary",...indicationCSV(state),...baitCSV(state),...wxEventCSV(null,state),...extraEventCSV(null),"",bt.average??""].join(","));
+    if(!events.length)rows.push([...common,"","","","","",...matchSetupCSV(state),"Match_Summary",...indicationCSV(state),...baitCSV(state),...wxEventCSV(null,state),...extraEventCSV(null),"",bt.average??"",...resultCSV(state)].join(","));
 
     const blob = new Blob(
         [rows.join("\r\n")],
@@ -1338,8 +1427,8 @@ function exportCSV(emergency = false) {
 async function exportAllMatches() {
     if (storageBusy) return;
 
-    if (matchActive()) {
-        alert("Please finish your current match before exporting.");
+    if (matchActive()||resultsPending()) {
+        alert("Please finish and confirm your current match before exporting.");
         return;
     }
 
@@ -1371,7 +1460,7 @@ async function exportAllMatches() {
             "Record_Type",
             ...MATCH_SETUP_COLUMNS,
             ...INDICATION_CSV_COLUMNS,
-            ...BAIT_CSV_COLUMNS,...WX_EVENT_COLUMNS,...EXTRA_EVENT_COLUMNS,...BT_CSV_COLUMNS
+            ...BAIT_CSV_COLUMNS,...WX_EVENT_COLUMNS,...EXTRA_EVENT_COLUMNS,...BT_CSV_COLUMNS,...RESULT_CSV_COLUMNS
         ].join(",")];
 
         matches.forEach(match => {
@@ -1381,11 +1470,11 @@ async function exportAllMatches() {
             const totalFish=match.carp.length+match.silver.length;
             const totalOz=[...match.carp,...match.silver].reduce((total,fish)=>total+fish.weightOz,0);
             const common=[match.matchId,new Date(match.startTime).toISOString(),new Date(match.endTime).toISOString(),Math.floor((match.endTime-match.startTime)/1000)];
-            rows.push([...common,"","","","","","",totalFish,totalOz/16,"Match_Summary",...matchSetupCSV(match),...indicationCSV(match),...baitCSV(match),...wxEventCSV(null,match),...extraEventCSV(null),"",bt.average??""].join(","));
+            rows.push([...common,"","","","","","",totalFish,totalOz/16,"Match_Summary",...matchSetupCSV(match),...indicationCSV(match),...baitCSV(match),...wxEventCSV(null,match),...extraEventCSV(null),"",bt.average??"",...resultCSV(match)].join(","));
             let catchNumber=0;
             events.forEach((event,index)=>{
                 const caught=event.type==="Catch";
-                rows.push([...common,caught?++catchNumber:"",caught?new Date(event.time).toISOString():"",event.category??"",caught?event.weightOz/16:"",caught?event.weightOz:"",Math.floor((event.time-match.startTime)/1000),totalFish,totalOz/16,event.type,...matchSetupCSV(match),...indicationCSV(match,event,index+1),...baitCSV(match,event),...wxEventCSV(event),...extraEventCSV(event),...bt.rows[index]].join(","));
+                rows.push([...common,caught?++catchNumber:"",caught?new Date(event.time).toISOString():"",event.category??"",caught?event.weightOz/16:"",caught?event.weightOz:"",Math.floor((event.time-match.startTime)/1000),totalFish,totalOz/16,event.type,...matchSetupCSV(match),...indicationCSV(match,event,index+1),...baitCSV(match,event),...wxEventCSV(event),...extraEventCSV(event),...bt.rows[index],...resultCSV(match)].join(","));
             });
         });
 
@@ -1421,7 +1510,7 @@ async function exportAllMatches() {
     }
 }
 function adjustWeight(category, direction) {
-    if (storageBusy || loadFailed || startupRecoveryPending) return;
+    if (state.endTime!==null||storageBusy || loadFailed || startupRecoveryPending) return;
     const averageKey = category + "Average";
     const nextWeightKey = category + "NextWeight";
 
@@ -1463,7 +1552,7 @@ function bindNextWeightHold(button,category,direction){
     document.addEventListener("visibilitychange",()=>{if(document.visibilityState!=="visible")stop();});
 }
 function lockAverageWeight(category) {
-    if (storageBusy || loadFailed || startupRecoveryPending) return;
+    if (state.endTime!==null||storageBusy || loadFailed || startupRecoveryPending) return;
     const averageKey = category + "Average";
     const nextWeightKey = category + "NextWeight";
 
@@ -1686,7 +1775,7 @@ function validBackupState(m) {
     if (!["carpAverage","silverAverage"].every(k=>Number.isFinite(m[k]) && m[k]>0)) return false;
     if (!["carpNextWeight","silverNextWeight"].every(k=>m[k]===null || Number.isFinite(m[k]) && m[k]>0)) return false;
     if (m.matchSetup !== undefined && !validPreparedMatch(m.matchSetup)) return false;
-    if(!wxValid(m.weather))return false;
+    if(!wxValid(m.weather)||!validResults(m))return false;
     return validIndications(m) && validBaitState(m) && validMethodState(m) && validRecastState(m) && validActionState(m) && validNetTactics(m) && ["carp","silver"].every(k=>Array.isArray(m[k]) && (m.startTime!==null || m[k].length===0) &&
         m[k].every(f=>f && validTime(f.time) && Number.isSafeInteger(f.weightOz) && f.weightOz>0));
 }
@@ -1698,7 +1787,7 @@ function validateBackup(b) {
         !validTime(b.generatedAt) || !validBackupState(b.currentState) ||
         !(b.draft === null || validPreparedMatch(b.draft)) ||
         (b.savedLocations !== undefined && !validSavedLocations(b.savedLocations)) || (b.savedMethods!==undefined&&!validMethods(b.savedMethods)) || (b.preferences!==undefined&&!validPreferences(b.preferences))) throw Error("Invalid or unsupported backup format");
-    if (b.currentState.startTime !== null && b.currentState.endTime === null && b.draft !== null)
+    if ((b.currentState.startTime !== null && b.currentState.endTime === null || resultsPending(b.currentState)) && b.draft !== null)
         throw Error("Backup contains both an active match and a prepared draft");
     for (const store of BACKUP_STORES) {
         const rows=b[store], key=store==="settings"?"key":"matchId";
@@ -1707,7 +1796,7 @@ function validateBackup(b) {
         for (const row of rows) {
             if (!row || typeof row[key]!=="string" || !row[key] || seen.has(row[key])) throw Error("Invalid or duplicate "+store+" key");
             seen.add(row[key]);
-            if (store==="matches" && (!validBackupState(row) || row.endTime===null || row.matchId!==new Date(row.startTime).toISOString()))
+            if (store==="matches" && (!validBackupState(row) || row.endTime===null || row.matchId!==new Date(row.startTime).toISOString() || resultsPending(row)&&(!resultsPending(b.currentState)||row.startTime!==b.currentState.startTime)))
                 throw Error("Invalid archived match");
         }
     }
@@ -1721,10 +1810,11 @@ function sameArchive(a,b) {
 function planBackupRestore(b, existing, current, draft, locations=savedLocations,methods=savedMethods) {
     validateBackup(b);
     if (!validBackupState(current)) throw Error("Current state is invalid; restore stopped");
-    if (current.startTime!==null && current.endTime===null) throw Error("Finish the current match before restoring");
+    if (current.startTime!==null && current.endTime===null || resultsPending(current)) throw Error("Finish and confirm the current match before restoring");
     if (draft!==null && b.draft!==null && !sameData(draft,b.draft)) throw Error("Prepared match conflict; restore stopped");
     const incomingActive=b.currentState.startTime!==null && b.currentState.endTime===null;
-    if (incomingActive && draft!==null) throw Error("Existing prepared match conflicts with restored active match");
+    const incomingPending=resultsPending(b.currentState);
+    if ((incomingActive||incomingPending) && draft!==null) throw Error("Existing prepared match conflicts with restored active match");
     const additions={matches:[],settings:[],exportQueue:[]};
     for (const store of BACKUP_STORES) {
         const key=store==="settings"?"key":"matchId";
@@ -1748,7 +1838,7 @@ function planBackupRestore(b, existing, current, draft, locations=savedLocations
     }
     // Keep the local completed match and its defaults unless restoring into an empty app
     // or explicitly recovering an unfinished match. Completed incoming matches are archived.
-    const nextState=incomingActive || current.startTime===null ? b.currentState : current;
+    const nextState=incomingActive || incomingPending || current.startTime===null ? b.currentState : current;
     return {additions,nextState,nextDraft:draft??b.draft,nextLocations:mergeLocations(locations,b.savedLocations??[]),nextMethods:mergeMethods(methods,b.savedMethods??[])};
 }
 function readBackupStores() {
@@ -1796,7 +1886,7 @@ function deleteTestArchives(ids){
     });
 }
 async function clearTestHistory(){
-    if(storageBusy||matchActive()||loadFailed||startupRecoveryPending||localSaveFailed)return;
+    if(storageBusy||matchActive()||resultsPending()||loadFailed||startupRecoveryPending||localSaveFailed)return;
     setStorageBusy(true);
     let previous=null, committed=false;
     try{
@@ -1828,6 +1918,7 @@ async function createFullBackup() {
     try {
         if(!fishingDB)await openFishingDB();
         const stores=await readBackupStores();
+        if(state.endTime!==null){const snapshot=archiveState(state),i=stores.matches.findIndex(m=>m.matchId===snapshot.matchId);if(i>=0&&resultsPending(stores.matches[i])&&snapshot.results?.status==="confirmed"){const {results:oldResults,...oldData}=stores.matches[i],{results:newResults,...newData}=snapshot;if(sameArchive(oldData,newData))stores.matches[i]=snapshot;}}
         const backup=validateBackup({format:"ProMatchClickerBackup",version:1,generatedAt:Date.now(),
             currentState:state,draft:preparedMatch,savedLocations,savedMethods,preferences,...stores});
         const content=JSON.stringify(backup,null,2);
@@ -1842,7 +1933,7 @@ async function createFullBackup() {
     finally {setStorageBusy(false);}
 }
 async function restoreFullBackup(file) {
-    if(!file || storageBusy || matchActive() || loadFailed || startupRecoveryPending || localSaveFailed)return;
+    if(!file || storageBusy || matchActive() || resultsPending() || loadFailed || startupRecoveryPending || localSaveFailed)return;
     setStorageBusy(true);
     try {
         if(file.size>BACKUP_LIMIT)throw Error("Backup exceeds 25 MB limit");
@@ -1932,7 +2023,7 @@ for(const category of NET_CATEGORIES)for(const [suffix,direction] of [["minus",-
 setupWeightLongPress("carp");
 setupWeightLongPress("silver");
 function openSetup() {
-    if (matchActive() || storageBusy || loadFailed || startupRecoveryPending) return;
+    if (matchActive() || resultsPending() || storageBusy || loadFailed || startupRecoveryPending) return;
     const p = preparedMatch || {type:"test",venue:"",lake:"",peg:"",duration:MATCH_DURATION,carpAverage:preferences.carpOz/16,silverAverage:preferences.silverOz/16,clarity:null};
     $("setup-type").value=p.type;
     setSetupValue("peg",p.peg===""?null:p.peg);
@@ -1990,7 +2081,10 @@ $("clear-test-history").addEventListener("click",clearTestHistory);
 $("restore-backup")?.addEventListener("change",event=>{
     const file=event.target.files[0];event.target.value="";restoreFullBackup(file);
 });
-$("end-match").addEventListener("click",()=>{if(matchActive())endMatch();else if(preparedMatch)startMatch();else openSetup();});
+$("end-match").addEventListener("click",()=>{if(matchActive())endMatch();else if(resultsPending())openMatchResults();else if(preparedMatch)startMatch();else openSetup();});
+for(const id of ["result-own-lb","result-own-oz","result-position"])$(id).addEventListener("input",renderResultLink);
+$("result-confirm").addEventListener("click",confirmMatchResults);
+$("result-later").addEventListener("click",()=>$("match-results-dialog").close());
 $("export-match").addEventListener("click", exportCSV);
 $("export-all-matches").addEventListener("click", exportAllMatches);
 document.addEventListener("visibilitychange", () => {
