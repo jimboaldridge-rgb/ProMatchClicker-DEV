@@ -599,3 +599,23 @@ footer #settings-button{width:48px;min-height:48px;margin:4px auto;display:block
 #timer-toggle:focus-visible{outline:2px solid var(--green);outline-offset:2px}
 #timer-label{display:block;font-size:10px;letter-spacing:1px;margin-bottom:4px;font-weight:600}
 #timer-toggle #timer{display:block}
+
+/* R15: compact undo, clearer prediction labels and quick measured readings */
+#undo-last-action{width:44px;min-height:44px;height:44px;margin:0;padding:5px;background:transparent;color:#60a5fa;display:grid;place-items:center}
+#undo-last-action:disabled{color:#73808d;opacity:1;background:transparent}
+#undo-last-action:focus-visible{outline:2px solid #60a5fa;outline-offset:2px}
+.visually-hidden{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.prediction-preview small{font-size:11px}
+#ffi-preview{font-size:clamp(12px,3.9vw,21px)}
+#weather-dialog .actual-readings h3{margin:6px 0}
+#weather-dialog .actual-reading-row{display:grid;grid-template-columns:minmax(0,1fr) 86px;gap:6px;align-items:end;margin:6px 0}
+#weather-dialog .actual-reading-row .pm-setting{margin:0;min-width:0}
+#weather-dialog .actual-reading-row .pm-clear{min-height:44px;padding:3px;line-height:1.1}
+#weather-dialog .actual-reading-row .pm-setting label{display:block;margin-bottom:3px}
+#manual-pressure-status{font-size:12px;margin:4px 0}
+#weather-dialog .pm-dialog-actions{position:sticky;bottom:-14px;background:#1c2935;padding:6px 0;display:grid;grid-template-columns:1.5fr 1fr 1fr;gap:5px;border-top:1px solid var(--border)}
+#weather-dialog .pm-dialog-actions button{font-size:12px;padding:5px;line-height:1.2}
+#guide-export-pdf,#clear-test-history{width:100%;margin:6px 0}
+#guide-export-pdf{background:#286eb5}
+#clear-test-history{background:#8c3338}
+#guide-pdf-status{font-size:13px;color:var(--muted)}
