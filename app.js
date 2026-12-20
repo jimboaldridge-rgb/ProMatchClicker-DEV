@@ -3,12 +3,12 @@ const MATCH_DURATION = 5 * 60 * 60 * 1000;
 
 const $ = id => document.getElementById(id);
 
-const FACTORY_PREFS=Object.freeze({carpOz:32,silverOz:2,ffiCold:7,ffiWarm:10,ffiLow:7,ffiHigh:30,fdiLow:1000,fdiMidLow:1010,fdiMidHigh:1020,fdiHigh:1030,manualPressure:false,weatherModel:"ukmo_seamless",weatherMode:"forecast",netWarningEnabled:true,netWarningPct:80,carpNetCount:3,silverNetCount:3});
+const FACTORY_PREFS=Object.freeze({carpOz:32,silverOz:2,ffiCold:7,ffiWarm:10,ffiLow:7,ffiHigh:30,fdiLow:1000,fdiMidLow:1010,fdiMidHigh:1020,fdiHigh:1030,manualPressure:false,weatherModel:"ukmo_seamless",weatherMode:"forecast",netWarningEnabled:true,netWarningPct:80,carpNetCount:3,silverNetCount:3,undoConfirmation:"first"});
 let preferences={...FACTORY_PREFS};
 function validPreferences(p){
     if(!p||typeof p!=="object"||Array.isArray(p)||Object.keys(p).some(k=>!Object.hasOwn(FACTORY_PREFS,k))||typeof p.manualPressure!=="boolean"||!Object.hasOwn(WX_MODELS,p.weatherModel??"ukmo_seamless")||!WX_MODES.includes(p.weatherMode??"forecast"))return false;
     const inRange=(v,min,max,step)=>Number.isFinite(v)&&v>=min&&v<=max&&Math.abs(v/step-Math.round(v/step))<1e-7;
-    return (p.netWarningEnabled===undefined||typeof p.netWarningEnabled==="boolean")&&inRange(p.netWarningPct??80,50,95,5)&&["carpNetCount","silverNetCount"].every(k=>inRange(p[k]??3,1,20,1))&&["carpOz","silverOz"].every(k=>inRange(p[k],1,1600,1))&&
+    return ["always","first","never"].includes(p.undoConfirmation??"first")&&(p.netWarningEnabled===undefined||typeof p.netWarningEnabled==="boolean")&&inRange(p.netWarningPct??80,50,95,5)&&["carpNetCount","silverNetCount"].every(k=>inRange(p[k]??3,1,20,1))&&["carpOz","silverOz"].every(k=>inRange(p[k],1,1600,1))&&
         ["ffiCold","ffiWarm","ffiLow","ffiHigh"].every(k=>inRange(p[k],0,35,0.5))&&p.ffiCold<p.ffiWarm&&p.ffiLow<p.ffiHigh&&
         ["fdiLow","fdiMidLow","fdiMidHigh","fdiHigh"].every(k=>inRange(p[k],925.6,1053.6,0.1))&&p.fdiLow<p.fdiMidLow&&p.fdiMidLow<p.fdiMidHigh&&p.fdiMidHigh<p.fdiHigh;
 }
@@ -41,6 +41,8 @@ function renderPreferences(){
             $(id+"-"+suffix).disabled=storageBusy||loadFailed||startupRecoveryPending||next[key]===preferenceValue(key)||!validPreferences(next)||!netPrefsAllowed(next,key)||key==='netWarningPct'&&!preferences.netWarningEnabled;
         }
     }
+    $("undo-confirmation").value=preferences.undoConfirmation??"first";
+    $("undo-confirmation").disabled=storageBusy||loadFailed||startupRecoveryPending;
     $("net-warning-enabled").checked=preferences.netWarningEnabled;
     $("net-warning-enabled").disabled=storageBusy||loadFailed||startupRecoveryPending;
     $("manual-pressure-enabled").checked=preferences.manualPressure;
@@ -58,6 +60,7 @@ function applyPreferences(next,key=null){
     renderPreferences();updateDisplay();return true;
 }
 function bindPreferences(){
+    $("undo-confirmation").addEventListener("change",()=>{if(!applyPreferences({...preferences,undoConfirmation:$("undo-confirmation").value}))renderPreferences();});
     for(const spec of PREF_STEPS)for(const [suffix,direction] of [["minus",-1],["plus",1]])$(spec[0]+"-"+suffix).addEventListener("click",()=>applyPreferences(preferenceCandidate(spec,direction),spec[1]));
     $("reset-fish-defaults").addEventListener("click",()=>applyPreferences({...preferences,carpOz:32,silverOz:2}));
     $("reset-scales").addEventListener("click",()=>applyPreferences({...preferences,...Object.fromEntries(Object.entries(FACTORY_PREFS).filter(([k])=>k.startsWith("ffi")||k.startsWith("fdi")))}));
@@ -272,6 +275,7 @@ function nextActionOrder(match=state){
     return 1+Math.max(0,...[...ACTION_KEYS,"tacticChanges"].map(k=>actionList(match,k).at(-1)?.actionOrder??0));
 }
 function validActionState(match){
+    if(match.undoConfirmed!==undefined&&typeof match.undoConfirmed!=="boolean")return false;
     const seen=new Set();
     for(const key of ACTION_KEYS){
         let previous=0;
@@ -296,10 +300,17 @@ function lastAction(match=state){
 }
 function canEditEvents(){return matchActive()&&!storageBusy&&!loadFailed&&!startupRecoveryPending;}
 function canRecordFishing(){return canEditEvents()&&availableHookBaits().includes(currentHookBait())&&availableMethods().includes(currentMethod());}
+function needsUndoConfirmation(mode,accepted){return mode==="always"||(mode==="first"&&!accepted);}
 function undoLastAction(){
     if(!canEditEvents())return false;
     const last=lastAction();
     if(!last)return false;
+    const mode=preferences.undoConfirmation??"first";
+    if(needsUndoConfirmation(mode,state.undoConfirmed===true)){
+        const message="This will undo your last recorded fishing action.\n\n"+(mode==="first"?"Once confirmed, this message will not appear again during this match.":"Press OK to undo the action.");
+        if(!confirm(message))return false;
+        if(mode==="first")state.undoConfirmed=true;
+    }
     const {key,event}=last;
     state[key].pop();
     if(key==="recasts"&&isRecastMethod(currentMethod())){
@@ -969,6 +980,7 @@ const silverWeight = totalWeight(state.silver);
     $("edit-setup").disabled = storageBusy || loadFailed || startupRecoveryPending;
     $("settings-button").disabled = storageBusy;
     if ($("create-backup")) $("create-backup").disabled = storageBusy || loadFailed || startupRecoveryPending;
+    if ($("clear-test-history")) $("clear-test-history").disabled=storageBusy||matchActive()||loadFailed||startupRecoveryPending||localSaveFailed;
     if ($("restore-backup")) $("restore-backup").disabled = storageBusy || matchActive() || loadFailed || startupRecoveryPending || localSaveFailed;
 $("export-match").disabled =
     state.endTime === null || storageBusy;
@@ -1628,6 +1640,45 @@ function mergeBackupStores(b,current,draft) {
         }
     });
 }
+
+function isClearableTest(match,includeLegacy=false){
+    return match?.startTime!=null&&match.endTime!=null&&(match.matchSetup?.type==="test"||(includeLegacy&&match.matchSetup?.type==null));
+}
+function deleteTestArchives(ids){
+    return new Promise((resolve,reject)=>{
+        const tx=fishingDB.transaction(["matches","exportQueue"],"readwrite");
+        tx.oncomplete=()=>resolve();
+        tx.onabort=tx.onerror=()=>reject(tx.error||Error("Test history deletion failed"));
+        for(const id of ids){tx.objectStore("matches").delete(id);tx.objectStore("exportQueue").delete(id);}
+    });
+}
+async function clearTestHistory(){
+    if(storageBusy||matchActive()||loadFailed||startupRecoveryPending||localSaveFailed)return;
+    setStorageBusy(true);
+    let previous=null, committed=false;
+    try{
+        if(!fishingDB)await openFishingDB();
+        await ensureArchived();
+        const rows=await getAllMatchesFromDB();
+        const legacy=rows.filter(m=>isClearableTest(m,true)&&!isClearableTest(m)).length;
+        const includeLegacy=legacy>0&&confirm(legacy+" older match(es) have no match type. Include them ONLY if you know they were tests? Cancel keeps them.");
+        const ids=rows.filter(m=>isClearableTest(m,includeLegacy)).map(m=>m.matchId);
+        if(!ids.length){$("backup-status").textContent="No eligible test matches found. Other match records retained.";return;}
+        if(!confirm("Permanently delete "+ids.length+" test match(es), including their recorded weather and queued exports? Competition and practice matches, saved venues and settings are retained. Make a full backup first. Press OK to delete."))return;
+        if(isClearableTest(state,includeLegacy)){
+            previous=state;state=newMatch();
+            if(!saveState(false)){state=previous;previous=null;throw Error("Could not save cleared current match. History was not deleted.");}
+        }
+        await deleteTestArchives(ids);
+        committed=true;archivePending=false;
+        await updateDatabaseStatus();
+        $("backup-status").textContent=ids.length+" test match(es) deleted. "+(rows.length-ids.length)+" other history record(s) retained.";
+    }catch(error){
+        if(previous&&!committed){state=previous;saveState(false);}
+        alert("Clear test history stopped: "+error.message);
+    }finally{setStorageBusy(false);}
+}
+
 async function createFullBackup() {
     if(storageBusy || loadFailed || startupRecoveryPending)return;
     setStorageBusy(true);
@@ -1800,6 +1851,7 @@ $("edit-setup").addEventListener("click",openSetup);
 $("settings-button").addEventListener("click",()=>{renderMethodLibrary();renderPreferences();$("new-method-settings").value="";$("settings-dialog").showModal();});
 $("close-settings").addEventListener("click",()=>$("settings-dialog").close());
 $("create-backup")?.addEventListener("click",createFullBackup);
+$("clear-test-history").addEventListener("click",clearTestHistory);
 $("restore-backup")?.addEventListener("change",event=>{
     const file=event.target.files[0];event.target.value="";restoreFullBackup(file);
 });
