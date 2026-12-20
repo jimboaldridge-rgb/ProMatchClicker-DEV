@@ -680,3 +680,19 @@ footer #settings-button{width:48px;min-height:48px;margin:4px auto;display:block
 #setup-weather-close{width:100%}
 .preview-pressure{color:#ffd166}.preview-air{color:#fb923c}.preview-water{color:#60a5fa}
 #carp-weight-minus,#carp-weight-plus,#silver-weight-minus,#silver-weight-plus{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+
+/* R21 official results and match forecast */
+#end-match.awaiting-confirmation{color:#fff4d5;opacity:1}
+#match-results-dialog .results-pending-label{color:#fbbf24;font-weight:700}
+#match-results-dialog .result-weight{border:1px solid var(--border);border-radius:8px;margin:8px 0;padding:8px;min-width:0}
+#match-results-dialog .result-weight-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+#match-results-dialog input{width:100%;min-width:0;box-sizing:border-box;min-height:44px;background:#101820;color:white;border:1px solid #475569;border-radius:8px;padding:8px;font-size:16px}
+#match-results-dialog input:disabled{color:#86efac;opacity:1}
+#match-results-dialog legend small{color:#86efac}
+#result-error{color:#fca5a5}
+#result-confirm{background:#218c4e}
+#match-forecast-dialog svg{width:100%;height:auto;display:block;background:#101820;border-radius:8px}
+#match-forecast-dialog p{font-size:12px;margin:6px 0}
+#match-forecast-dialog h3{font-size:13px}
+#match-forecast-close,#match-forecast-refresh,#match-forecast-button{width:100%}
+#match-forecast-button[hidden]{display:none}
