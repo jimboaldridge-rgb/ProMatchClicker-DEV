@@ -1125,7 +1125,7 @@ const silverWeight = totalWeight(state.silver);
     $("end-match").textContent = matchActive() ? "End Match" : pending ? "Awaiting Confirmation" : waitingForPeg ? "Awaiting peg draw" : waitingForChoices ? "Select bait and method" : preparedMatch ? "Start Match" : "Pre-Match Setup";
     $("end-match").classList.toggle("waiting-peg",waiting);
     $("end-match").classList.toggle("awaiting-confirmation",pending);
-    $("end-match").classList.toggle("awaiting-draw",waitingForPeg);
+    $("end-match").classList.toggle("awaiting-draw",!pending&&waitingForPeg);
     $("peg-waiting").classList.toggle("awaiting-draw",waitingForPeg);
     $("end-match").style.backgroundColor = matchActive() ? "#b52c32" : pending ? "#b45309" : waiting ? "#76501b" : preparedMatch ? "#218c4e" : "#286eb5";
     $("peg-waiting").hidden=!waiting;
@@ -1166,7 +1166,7 @@ $("export-all-matches").disabled =
         $("app-status").textContent="Match ended — awaiting official results";
     } else if (state.endTime !== null) {
         $("app-status").textContent =
-            "Match completed — export your results";
+            state.results?.status==="confirmed"?"Confirmed: "+formatWeight(state.results.ownOz/16)+(state.results.position!=null?" · Position "+state.results.position:"")+" — export your results":"Match completed — export your results";
     } else {
         $("app-status").textContent =
             "Ready to start match";
@@ -1341,8 +1341,10 @@ function buildResults(ownOz,position,topOz,confirmedAt){
 }
 const RESULT_KEYS=["own","first","second","third"];
 let resultManualWeights=[["",""],["",""],["",""]],resultLinked=-1;
+function selectedResultPosition(){const v=$("result-position").value;return resultPosition(v==="other"?$("result-other-position").value:v);}
 function renderResultLink(){
-    let position=null;try{position=resultPosition($("result-position").value);}catch{}
+    $("result-other-position-label").hidden=$("result-position").value!=="other";
+    let position=null;try{position=selectedResultPosition();}catch{}
     const next=position>=1&&position<=3?position-1:-1;
     if(resultLinked!==next){
         if(resultLinked>=0){const k=RESULT_KEYS[resultLinked+1];for(const [j,u] of ["lb","oz"].entries())$("result-"+k+"-"+u).value=resultManualWeights[resultLinked][j];}
@@ -1359,7 +1361,7 @@ function openMatchResults(){
     if(!resultsPending()||storageBusy||loadFailed||startupRecoveryPending)return;
     resultLinked=-1;resultManualWeights=[["",""],["",""],["",""]];
     for(const k of RESULT_KEYS)for(const u of ["lb","oz"])$("result-"+k+"-"+u).value="";
-    $("result-position").value="";$("result-error").textContent="";
+    $("result-position").value="";$("result-other-position").value="";$("result-error").textContent="";
     $("result-estimated").textContent=formatWeight(totalWeight(state.carp)+totalWeight(state.silver));
     renderResultLink();$("match-results-dialog").showModal();
 }
@@ -1369,7 +1371,8 @@ async function confirmMatchResults(){
     try{
         const read=k=>readResultWeight($("result-"+k+"-lb").value,$("result-"+k+"-oz").value);
         const own=read("own");if(own===null)throw Error("Enter your confirmed weight, including 0 for a blank match.");
-        const position=resultPosition($("result-position").value);
+        const position=selectedResultPosition();
+        if($("result-position").value==="other"&&(position===null||position<4))throw Error("Enter a finishing position of 4 or lower in the rankings.");
         result=buildResults(own,position,RESULT_KEYS.slice(1).map((k,i)=>position===i+1?own:read(k)),Date.now());
         if(!validResults({...state,results:result}))throw Error("Invalid match results.");
     }catch(e){$("result-error").textContent=e.message;return;}
@@ -2082,7 +2085,8 @@ $("restore-backup")?.addEventListener("change",event=>{
     const file=event.target.files[0];event.target.value="";restoreFullBackup(file);
 });
 $("end-match").addEventListener("click",()=>{if(matchActive())endMatch();else if(resultsPending())openMatchResults();else if(preparedMatch)startMatch();else openSetup();});
-for(const id of ["result-own-lb","result-own-oz","result-position"])$(id).addEventListener("input",renderResultLink);
+for(const id of ["result-own-lb","result-own-oz","result-other-position"])$(id).addEventListener("input",renderResultLink);
+$("result-position").addEventListener("change",renderResultLink);
 $("result-confirm").addEventListener("click",confirmMatchResults);
 $("result-later").addEventListener("click",()=>$("match-results-dialog").close());
 $("export-match").addEventListener("click", exportCSV);
