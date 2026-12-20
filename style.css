@@ -649,3 +649,17 @@ footer #settings-button{width:48px;min-height:48px;margin:4px auto;display:block
 #bite-time .bt-unit{font-size:0.85em;color:#fff;font-weight:600}
 #bite-time [hidden]{display:none!important}
 @media(max-width:350px){#bite-time{font-size:9px}#bite-time .bt-number{font-size:12px}}
+
+/* R19: current-net colours, quantity editor and third timer view. */
+.net-number-active.net-number-warning{color:var(--orange)}
+.net-number-active.net-number-full{color:var(--red)}
+.keepnet-panels .net-button{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#net-count-dialog{text-align:center}
+#net-count-dialog .pm-stepper{max-width:250px;margin:12px auto}
+#net-count-value{font-size:28px;color:var(--green)}
+#net-count-save{background:var(--carp)}
+#net-count-status{color:var(--orange)}
+#net-count-status:empty{display:none}
+#timer [hidden]{display:none!important}
+#timer .timer-bt-unit{font-size:.56em;color:#fff;font-weight:600}
+#timer.timer-final-hour .timer-bt-unit,#timer.timer-expired .timer-bt-unit{color:inherit}
