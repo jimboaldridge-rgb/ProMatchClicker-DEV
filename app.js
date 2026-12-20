@@ -418,11 +418,15 @@ function updateFeedBaitDisplay(){
 const NET_CATEGORIES=["carp","silver"];
 function netCount(category,match=state){return match.netCounts?.[category]??preferences[category+"NetCount"]??3;}
 function currentNet(category,match=state){return match.activeNets?.[category]??1;}
-function netWeightOz(category,net,match=state){return match[category].reduce((sum,f)=>sum+((f.net??1)===net?f.weightOz:0),0);}
+function netStats(category,net,match=state){
+    return match[category].reduce((stats,f)=>{if((f.net??1)===net){stats.count++;stats.oz+=f.weightOz;}return stats;},{count:0,oz:0});
+}
+function netCountFloor(category){return matchActive()?state[category].reduce((highest,f)=>Math.max(highest,f.net??1),currentNet(category)):1;}
+function canAdjustNetCounts(){return !storageBusy&&!loadFailed&&!startupRecoveryPending;}
 function netPrefsAllowed(p,key=null){
     if(!matchActive()||!key?.endsWith("NetCount"))return true;
     const k=key==="carpNetCount"?"carp":"silver";
-    return p[key]>=state[k].reduce((highest,f)=>Math.max(highest,f.net??1),currentNet(k));
+    return p[key]>=netCountFloor(k);
 }
 function netWarning(oz,limit,p=preferences){
     if(!p.netWarningEnabled)return "";
@@ -439,22 +443,82 @@ function cycleNet(category){
     recordTactic("Net_Change",{category:category==="carp"?"Carp/F1":"Silver",net:next,previousNet:old});
     saveState();updateDisplay();
 }
+// R19: hold either net button to edit that category's default and active match count.
+let netCountDraft=null;
+function renderNetCountDialog(){
+    if(!netCountDraft)return;
+    const {category,value}=netCountDraft,min=netCountFloor(category),allowed=canAdjustNetCounts();
+    $("net-count-title").textContent=category==="carp"?"Carp / F1 Keepnets":"Silverfish Keepnets";
+    $("net-count-value").textContent=String(value);
+    $("net-count-minus").disabled=!allowed||value<=min;
+    $("net-count-plus").disabled=!allowed||value>=20;
+    $("net-count-save").disabled=!allowed||value<min||value>20;
+    $("net-count-hint").textContent=(matchActive()?"Applies to this match and future matches.":"Saves the default for future matches.")+(min>1?" Minimum "+min+" because of occupied or selected nets.":"");
+}
+function openNetCountDialog(category){
+    if(!NET_CATEGORIES.includes(category)||!canAdjustNetCounts()||document.querySelector("dialog[open]"))return;
+    netCountDraft={category,value:preferenceValue(category+"NetCount")};
+    $("net-count-status").textContent="";
+    renderNetCountDialog();
+    $("net-count-dialog").showModal();
+}
+function adjustNetCountDraft(direction){
+    if(!netCountDraft||!canAdjustNetCounts())return;
+    netCountDraft.value=Math.max(netCountFloor(netCountDraft.category),Math.min(20,netCountDraft.value+direction));
+    renderNetCountDialog();
+}
+function saveNetCountDraft(){
+    if(!netCountDraft)return;
+    const key=netCountDraft.category+"NetCount";
+    if(applyPreferences({...preferences,[key]:netCountDraft.value},key))$("net-count-dialog").close();
+    else {$("net-count-status").textContent="Unable to save. Check the available net count and storage status.";renderNetCountDialog();}
+}
+function bindNetButton(category){
+    const button=$(category+"-net");
+    let hold=null,x=0,y=0,suppressClick=false;
+    const cancel=()=>{clearTimeout(hold);hold=null;};
+    button.addEventListener("pointerdown",event=>{
+        if(!event.isPrimary||event.button!==0||!canAdjustNetCounts())return;
+        cancel();suppressClick=false;x=event.clientX;y=event.clientY;
+        hold=setTimeout(()=>{hold=null;suppressClick=true;openNetCountDialog(category);},1000);
+    });
+    button.addEventListener("pointermove",event=>{
+        if(hold!==null&&(Math.abs(event.clientX-x)>10||Math.abs(event.clientY-y)>10)){cancel();suppressClick=true;}
+    });
+    button.addEventListener("pointerup",cancel);
+    for(const name of ["pointerleave","pointercancel"])button.addEventListener(name,()=>{if(hold!==null)suppressClick=true;cancel();});
+    button.addEventListener("contextmenu",event=>event.preventDefault());
+    button.addEventListener("keydown",event=>{
+        if(event.key==="Enter"||event.key===" "){
+            suppressClick=false;
+            if(event.shiftKey){event.preventDefault();cancel();suppressClick=true;openNetCountDialog(category);}
+        }
+    });
+    button.addEventListener("click",event=>{
+        if(suppressClick){event.preventDefault();suppressClick=false;return;}
+        cycleNet(category);
+    });
+}
 function updateNetDisplay(){
     for(const category of NET_CATEGORIES){
-        const button=$(category+"-net"),counter=$("add-"+category);
-        const net=currentNet(category),count=netCount(category),oz=netWeightOz(category,net),limit=state.matchSetup?.keepnetLimitLb??DEFAULT_KEEPNET_LIMIT;
-        const visible=state.startTime!==null;
-        button.disabled=!canEditEvents()||count<=1;
-        $(category+"-net-number").textContent=visible?String(net):"--";
-        $(category+"-net-maximum").textContent=visible?"/"+count:"";
-        $(category+"-net-weight").textContent=visible?formatWeight(oz/16):"--";
-        $(category+"-net-number").classList.toggle("net-number-active",visible);
-        button.setAttribute("aria-label",category+" keepnet "+net+" of "+count+", "+formatWeight(oz/16)+". Tap to select next net.");
-        const warning=visible?netWarning(oz,limit):"";
+        const button=$(category+"-net"),counter=$("add-"+category),number=$(category+"-net-number");
+        const net=currentNet(category),count=netCount(category),stats=netStats(category,net),limit=state.matchSetup?.keepnetLimitLb??DEFAULT_KEEPNET_LIMIT;
+        const visible=state.startTime!==null,warning=visible?netWarning(stats.oz,limit):"";
+        button.disabled=!canAdjustNetCounts();
+        number.textContent=visible?String(net):"--";
+        $(category+"-net-maximum").textContent="/"+count;
+        $(category+"-net-weight").textContent=visible?formatWeight(stats.oz/16):"--";
+        number.classList.toggle("net-number-active",visible);
+        number.classList.toggle("net-number-warning",warning==="net-warning");
+        number.classList.toggle("net-number-full",warning==="net-full");
+        button.setAttribute("aria-label",category+" keepnet "+(visible?net+" of "+count+", "+formatWeight(stats.oz/16):"default quantity "+count)+". Tap to select next net during a match. Hold or Shift+Enter to change quantity.");
+        $(category+"-count").textContent=String(stats.count);
+        $(category+"-weight").textContent=formatWeight(stats.oz/16);
         counter.classList.toggle("net-warning",warning==="net-warning");
         counter.classList.toggle("net-full",warning==="net-full");
-        counter.setAttribute("aria-label",category+" add fish"+(warning==="net-full"?"; net limit reached":warning==="net-warning"?"; net nearing limit":""));
+        counter.setAttribute("aria-label",category+" add fish; current net "+net+", "+stats.count+" fish, "+formatWeight(stats.oz/16)+(warning==="net-full"?"; net limit reached":warning==="net-warning"?"; net nearing limit":""));
     }
+    if($("net-count-dialog").open)renderNetCountDialog();
 }
 function validNetTactics(match){
     const net=n=>Number.isInteger(n)&&n>=1&&n<=20;
@@ -670,8 +734,10 @@ function biteTimeSeries(events){
     });
     return {rows,average};
 }
+let displayedBiteTime=null;
 function updateBiteTimeDisplay(){
     const average=biteTimeSeries(matchEvents(state)).average;
+    displayedBiteTime=state.startTime!==null?average:null;
     const ready=state.startTime!==null&&average!==null;
     $("bt-empty").hidden=ready;
     $("bt-value").hidden=!ready;
@@ -892,17 +958,27 @@ function playTimerTick() {
 function countdownRemaining() {
     return state.startTime===null?(preparedMatch?.duration??state.duration):state.duration-(referenceTime()-state.startTime);
 }
-let showActualTime=false;
+const TIMER_MODES=["TIME REMAINING","ACTUAL TIME","AVERAGE BITE TIME"];
+let timerMode=0,timerMatchStart=null;
 function localClockText(date=new Date()){
     return [date.getHours(),date.getMinutes(),date.getSeconds()].map(value=>String(value).padStart(2,"0")).join(":");
 }
-function toggleTimerDisplay(){showActualTime=!showActualTime;updateTimer();}
+function toggleTimerDisplay(){timerMode=(timerMode+1)%TIMER_MODES.length;updateTimer();}
 function updateTimer() {
     const remaining=countdownRemaining(),seconds=Math.max(0,Math.ceil(remaining/1000));
     const timer=$("timer");
-    timer.textContent=showActualTime?localClockText():formatTime(seconds*1000);
-    $("timer-label").textContent=showActualTime?"ACTUAL TIME":"TIME REMAINING";
-    $("timer-toggle").setAttribute("aria-pressed",String(showActualTime));
+    if(timerMatchStart!==state.startTime){timerMatchStart=state.startTime;timerMode=0;}
+    const biteMode=timerMode===2,average=displayedBiteTime,ready=average!==null;
+    $("timer-clock").hidden=biteMode;
+    $("timer-bt").hidden=!biteMode||!ready;
+    $("timer-bt-empty").hidden=!biteMode||ready;
+    if(!biteMode)$("timer-clock").textContent=timerMode===1?localClockText():formatTime(seconds*1000);
+    if(biteMode&&ready){
+        $("timer-bt-minutes").textContent=String(Math.floor(average/60));
+        $("timer-bt-seconds").textContent=String(average%60).padStart(2,"0");
+    }
+    $("timer-label").textContent=TIMER_MODES[timerMode];
+    $("timer-toggle").setAttribute("aria-label",TIMER_MODES[timerMode]+". Tap for "+TIMER_MODES[(timerMode+1)%TIMER_MODES.length]);
     const active=matchActive(),started=state.startTime!==null;
     timer.classList.toggle("timer-final-hour",started&&remaining>0&&remaining<=3600000);
     timer.classList.toggle("timer-expired",started&&remaining<=0);
@@ -942,15 +1018,6 @@ function updateDisplay() {
 
     const carpWeight = totalWeight(state.carp);
 const silverWeight = totalWeight(state.silver);
-
-    $("carp-count").textContent = carpCount;
-    $("silver-count").textContent = silverCount;
-
-    $("carp-weight").textContent =
-        formatWeight(carpWeight);
-
-    $("silver-weight").textContent =
-        formatWeight(silverWeight);
 
     $("combined-weight").textContent =
         formatWeight(carpWeight + silverWeight);
@@ -1783,7 +1850,12 @@ $("start-match").addEventListener("click", startMatch);
 $("hookbait-button").addEventListener("click",cycleHookBait);
 $("method-button").addEventListener("click",cycleMethod);
 $("feedbait-button").addEventListener("click",cycleFeedBait);
-for(const k of NET_CATEGORIES)$(k+"-net").addEventListener("click",()=>cycleNet(k));
+for(const k of NET_CATEGORIES)bindNetButton(k);
+$("net-count-minus").addEventListener("click",()=>adjustNetCountDraft(-1));
+$("net-count-plus").addEventListener("click",()=>adjustNetCountDraft(1));
+$("net-count-save").addEventListener("click",saveNetCountDraft);
+$("net-count-cancel").addEventListener("click",()=>$("net-count-dialog").close());
+$("net-count-dialog").addEventListener("close",()=>{netCountDraft=null;});
 $("recast-button").addEventListener("click",recordRecast);
 $("add-method-setup").addEventListener("click",()=>addCustomMethod("setup"));
 $("add-method-settings").addEventListener("click",()=>addCustomMethod("settings"));
