@@ -663,3 +663,20 @@ footer #settings-button{width:48px;min-height:48px;margin:4px auto;display:block
 #timer [hidden]{display:none!important}
 #timer .timer-bt-unit{font-size:.56em;color:#fff;font-weight:600}
 #timer.timer-final-hour .timer-bt-unit,#timer.timer-expired .timer-bt-unit{color:inherit}
+
+/* R20 setup and reading source */
+#setup-form input#setup-date{width:70%;max-width:220px;min-width:0;margin:5px auto 0;display:block;-webkit-appearance:none;appearance:none}
+#setup-form input#setup-date::-webkit-date-and-time-value{text-align:center;min-width:0}
+#setup-form input#setup-date::-webkit-datetime-edit{padding:0}
+#setup-form .awaiting-draw,#setup-peg-clear,#setup-lake option[value=""],#peg-waiting.awaiting-draw,#end-match.awaiting-draw{color:#ff6666!important;opacity:1}
+#setup-lake option:not([value=""]){color:white}
+#weather-panel .water-line{display:block;white-space:nowrap}
+#weather-panel .water-line #water-reading{display:inline}
+#water-estimated-marker{font-size:8px;color:#60a5fa;margin-left:2px}
+#water-estimated-marker[hidden]{display:none!important}
+#setup-weather-dialog svg{width:100%;height:auto;display:block;background:#101820;border-radius:8px}
+#setup-weather-dialog p{font-size:12px;margin:6px 0}
+#setup-weather-dialog h3{font-size:13px}
+#setup-weather-close{width:100%}
+.preview-pressure{color:#ffd166}.preview-air{color:#fb923c}.preview-water{color:#60a5fa}
+#carp-weight-minus,#carp-weight-plus,#silver-weight-minus,#silver-weight-plus{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
