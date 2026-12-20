@@ -626,7 +626,11 @@ footer #settings-button{width:48px;min-height:48px;margin:4px auto;display:block
 #wind-settings #wind-active-season{font-size:14px;color:var(--muted);text-transform:capitalize}
 #wind-settings .wind-tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:8px 0}
 #wind-settings .wind-tabs button[aria-pressed=true]{background:#286eb5}
-#wind-settings .wind-score-row{display:grid;grid-template-columns:minmax(0,1fr) 44px 40px 44px;gap:5px;align-items:center;margin:5px 0}
+#wind-settings .wind-score-row{display:grid;grid-template-columns:minmax(64px,auto) minmax(18px,1fr) 44px 32px 44px;gap:5px;align-items:center;margin:5px 0}
+#wind-settings .wind-bar-track{display:block;height:8px;background:rgba(170,183,196,.2);border-radius:8px;overflow:hidden}
+#wind-settings .wind-bar-fill{display:block;height:100%;border-radius:8px}
+#wind-settings #wind-edit-season{min-width:75px;white-space:nowrap;text-align:center}
+#wind-settings .wind-tabs button{font-size:14px;padding:8px 4px}
 #wind-settings .wind-score-row button{padding:0;font-size:22px}
 #wind-settings .wind-score-row output{text-align:center;font-weight:700}
 #wind-settings #wind-reset,#wind-settings #wind-use-season{width:100%;margin-top:8px}
