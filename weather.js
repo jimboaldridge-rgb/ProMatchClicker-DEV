@@ -81,9 +81,11 @@ function wxRender(){
     $("fdi-preview").style.color=v.pressure===null?"#9ca3af":ind.depthColor;
     windRender(q.r?.[3],q.r?.[4],ctx,t);
     if($("weather-dialog").open)wxRenderDialog(false);
+    if($("match-forecast-dialog").open)wxRenderMatchForecast();
 }
 function wxRenderDialog(edit=true){
     const ctx=wxContext(),w=ctx?.weather,q=wxReading(w,wxTarget(ctx)),r=q.r;
+    $("match-forecast-button").hidden=!matchActive();
     $("wx-model-value").textContent=WX_MODELS[w?.model??preferences.weatherModel];
     for(const id of ["wx-model-prev","wx-model-next"])$(id).disabled=storageBusy||loadFailed||startupRecoveryPending;
     $("weather-validity").textContent=(q.hit?WX_MODELS[w.model]+" · downloaded "+new Date(q.hit.b.at).toLocaleString()+" · valid "+(r?new Date(r[0]).toLocaleString():"unavailable")+(navigator.onLine===false||Date.now()-q.hit.b.at>1200000?" · cached":""):"No forecast available")+" · "+wxMessage;
@@ -277,16 +279,20 @@ function wxPreviewRows(data,now,history=null){
     const byTime=new Map(rows.map(r=>[r[0],[r[0],r[2],r[1],r[10]]]));
     return Array.from({length:73},(_,i)=>{const t=end-(72-i)*3600000;return byTime.get(t)??[t,null,null,null];});
 }
-function wxPreviewChart(id,rows,series,unit){
+function wxPreviewChart(id,rows,series,unit,window=null){
     const svg=$(id),ns="http://www.w3.org/2000/svg";svg.replaceChildren();
     const add=(tag,attrs,label)=>{const n=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,String(v));if(label!==undefined)n.textContent=label;svg.appendChild(n);return n;};
     const values=rows.flatMap(r=>series.map(s=>r[s.index])).filter(Number.isFinite);
     if(!values.length){add("text",{x:160,y:65,"text-anchor":"middle",fill:"#aab7c4","font-size":12},"No data available");return;}
     let min=Math.min(...values),max=Math.max(...values);const pad=Math.max(unit==="hPa"?1:.5,(max-min)*.08);min-=pad;max+=pad;
-    const X=i=>39+i*272/Math.max(1,rows.length-1),Y=v=>12+(max-v)*94/(max-min);
+    const X=i=>window?39+272*(rows[i][0]-window.start)/(window.end-window.start):39+i*272/Math.max(1,rows.length-1),Y=v=>12+(max-v)*94/(max-min);
     for(let i=0;i<4;i++){const v=max-i*(max-min)/3,y=Y(v);add("line",{x1:39,x2:311,y1:y,y2:y,stroke:"#344454","stroke-dasharray":"3 3"});add("text",{x:35,y:y+3,"text-anchor":"end",fill:"#aab7c4","font-size":9},v.toFixed(unit==="hPa"?0:1));}
     for(const s of series){let path="",last=false;rows.forEach((r,i)=>{const v=r[s.index];if(!Number.isFinite(v)){last=false;return;}path+=(last?" L":" M")+X(i).toFixed(2)+" "+Y(v).toFixed(2);last=true;});if(path)add("path",{d:path,fill:"none",stroke:s.color,"stroke-width":2,"stroke-linejoin":"round"});rows.forEach((r,i)=>{if(Number.isFinite(r[s.index])&&!Number.isFinite(rows[i-1]?.[s.index])&&!Number.isFinite(rows[i+1]?.[s.index]))add("circle",{cx:X(i),cy:Y(r[s.index]),r:2,fill:s.color});});}
-    for(const [i,label] of [[0,"−72h"],[24,"−48h"],[48,"−24h"],[72,"End"]])add("text",{x:X(i),y:123,fill:"#aab7c4","font-size":9,"text-anchor":i===0?"start":i===72?"end":"middle"},label);
+    if(window){
+        const tx=t=>39+272*(t-window.start)/(window.end-window.start),fmt=t=>new Date(t).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"});
+        for(let i=0;i<=4;i++){const t=window.start+(window.end-window.start)*i/4;add("text",{x:tx(t),y:123,fill:"#aab7c4","font-size":9,"text-anchor":i===0?"start":i===4?"end":"middle"},fmt(t));}
+        if(window.now>=window.start&&window.now<=window.end)add("line",{x1:tx(window.now),x2:tx(window.now),y1:9,y2:107,stroke:"#f8fafc","stroke-width":1.5,"stroke-dasharray":"3 3"});
+    }else for(const [i,label] of [[0,"−72h"],[24,"−48h"],[48,"−24h"],[72,"End"]])add("text",{x:X(i),y:123,fill:"#aab7c4","font-size":9,"text-anchor":i===0?"start":i===72?"end":"middle"},label);
 }
 function wxPreviewRender(value,model,notice){
     const rows=value?.rows??[],end=rows.at(-1)?.[0];
@@ -325,6 +331,25 @@ async function wxOpenSetupWeather(){
         if(current())wxPreviewRender(value,model,saved?"Model history and estimated water":"Model history — cache could not be saved");
     }catch(e){if(current())wxPreviewRender(cached,model,"Weather unavailable: "+e.message+(cached?" — cached data":""));}
 }
+function wxMatchForecastRows(model,start,end){
+    if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start)return [];
+    const times=[start];for(let t=(Math.floor(start/3600000)+1)*3600000;t<end&&times.length<600;t+=3600000)times.push(t);times.push(end);
+    return times.map(t=>{const r=wxRow(model,t);return [t,r?.[2]??null,r?.[1]??null,r?.[10]??null];});
+}
+function wxRenderMatchForecast(){
+    const dialog=$("match-forecast-dialog");if(!dialog.open)return;
+    const start=state.startTime,end=start+state.duration,model=state.weather?.model??preferences.weatherModel,hit=wxLatest(state.weather,model),rows=wxMatchForecastRows(hit?.m,start,end);
+    const window={start,end,now:Date.now()},fmt=t=>new Date(t).toLocaleString("en-GB",{day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit"});
+    $("match-forecast-period").textContent=fmt(start)+" – "+fmt(end);
+    $("match-forecast-status").textContent=WX_MODELS[model]+(hit?" · downloaded "+fmt(hit.b.at)+(navigator.onLine===false?" · offline cache":" · saved forecast"):" · no forecast downloaded")+(wxBusy?" · refreshing…":"");
+    wxPreviewChart("match-pressure-chart",rows,[{index:1,color:"#ffd166"}],"hPa",window);
+    wxPreviewChart("match-temperature-chart",rows,[{index:2,color:"#fb923c"},{index:3,color:"#60a5fa"}],"°C",window);
+    $("match-forecast-refresh").disabled=!matchActive()||wxBusy||storageBusy||loadFailed||navigator.onLine===false;
+}
+function wxOpenMatchForecast(){
+    if(!matchActive())return;
+    $("match-forecast-dialog").showModal();wxRenderMatchForecast();
+}
 function wxOpen(){
     const ctx=wxContext(),w=ctx?wxEnsure(ctx):null;wxDraft={...wxManual(w)};wxDraftMode=w?.mode??preferences.weatherMode??"forecast";
     if(!preferences.manualPressure)wxDraft.pressure=null;
@@ -360,6 +385,9 @@ function wxBind(){
     for(const id of ["setup-venue","setup-lake","setup-venue-new","setup-lake-new","setup-postcode"])for(const event of ["change","input"])$(id).addEventListener(event,()=>{queueMicrotask(wxSetupChanged);});
     $("setup-dialog").addEventListener("close",()=>{++wxSetupGeneration;clearTimeout(wxSetupDelay);wxSetupPostcode="";wxSetupFix=null;wxSetupVenue=null;wxSetupLookup=null;wxSetupPending=false;});
     $("setup-weather-button").addEventListener("click",wxOpenSetupWeather);
+    $("match-forecast-button").addEventListener("click",wxOpenMatchForecast);
+    $("match-forecast-close").addEventListener("click",()=>$("match-forecast-dialog").close());
+    $("match-forecast-refresh").addEventListener("click",()=>wxRefresh(state,true));
     $("setup-weather-close").addEventListener("click",()=>$("setup-weather-dialog").close());
     $("setup-weather-dialog").addEventListener("close",()=>{++wxPreviewGeneration;});
     $("wx-model-prev").addEventListener("click",()=>wxCycleModel(-1));$("wx-model-next").addEventListener("click",()=>wxCycleModel(1));
@@ -377,7 +405,7 @@ function wxBind(){
     $("wx-primary-prev").addEventListener("click",()=>wxCycleModel(-1));$("wx-primary-next").addEventListener("click",()=>wxCycleModel(1));
     $("wx-default-mode").addEventListener("change",()=>applyPreferences({...preferences,weatherMode:$("wx-default-mode").value}));
     $("export-weather").addEventListener("click",()=>wxExport([state]));
-    $("export-all-weather").addEventListener("click",async()=>{if(matchActive()||storageBusy)return;try{await ensureArchived();wxExport(await getAllMatchesFromDB());}catch(e){alert("Weather history export failed: "+e.message);}});
+    $("export-all-weather").addEventListener("click",async()=>{if(matchActive()||resultsPending()||storageBusy)return;try{await ensureArchived();wxExport(await getAllMatchesFromDB());}catch(e){alert("Weather history export failed: "+e.message);}});
     window.addEventListener("online",()=>wxRefresh(wxContext(),true));
     setInterval(()=>{if(matchActive())wxRefresh(state);},60000);
 }
