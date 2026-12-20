@@ -684,7 +684,7 @@ function loadState() {
             savedLocations=locations;
             if(!validMethods(methods))throw Error("Invalid saved methods");
             savedMethods=mergeMethods(DEFAULT_METHODS,methods);
-            if(validPreferences(prefs))preferences={...FACTORY_PREFS,...prefs};
+            if(validPreferences(prefs))preferences={...FACTORY_PREFS,...prefs,windSettings:windUpgrade(prefs.windSettings)};
             else console.warn("Invalid preferences; factory defaults used without changing match data.");
             if (draft !== null && !validPreparedMatch(draft)) throw new Error("Invalid saved draft");
             if (!wxValid(savedState.weather)||!validIndications(savedState)||!validBaitState(savedState)||!validMethodState(savedState)||!validRecastState(savedState)||!validActionState(savedState)||!validNetTactics(savedState)) throw Error("Invalid saved event data");
@@ -1710,7 +1710,7 @@ async function restoreFullBackup(file) {
         if(!fishingDB)await openFishingDB();
         const plan=await mergeBackupStores(backup,state,preparedMatch);
         const previous=state,previousDraft=preparedMatch,previousLocations=savedLocations,previousMethods=savedMethods,previousPreferences=preferences;
-        if(backup.preferences!==undefined)preferences={...FACTORY_PREFS,...backup.preferences};
+        if(backup.preferences!==undefined)preferences={...FACTORY_PREFS,...backup.preferences,windSettings:windUpgrade(backup.preferences.windSettings)};
         state=plan.nextState;preparedMatch=plan.nextDraft;savedLocations=plan.nextLocations;savedMethods=plan.nextMethods;
         if(!saveState(false)) {
             state=previous;preparedMatch=previousDraft;savedLocations=previousLocations;savedMethods=previousMethods;preferences=previousPreferences;
