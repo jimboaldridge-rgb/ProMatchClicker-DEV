@@ -3,12 +3,12 @@ const MATCH_DURATION = 5 * 60 * 60 * 1000;
 
 const $ = id => document.getElementById(id);
 
-const FACTORY_PREFS=Object.freeze({carpOz:32,silverOz:2,ffiCold:7,ffiWarm:10,ffiLow:7,ffiHigh:30,fdiLow:1000,fdiMidLow:1010,fdiMidHigh:1020,fdiHigh:1030,manualPressure:false,weatherModel:"ukmo_seamless",weatherMode:"forecast",netWarningEnabled:true,netWarningPct:80,carpNetCount:3,silverNetCount:3,undoConfirmation:"first",windSettings:windDefaults()});
+const FACTORY_PREFS=Object.freeze({carpOz:32,silverOz:2,ffiCold:7,ffiWarm:10,ffiLow:7,ffiHigh:30,fdiLow:1000,fdiMidLow:1010,fdiMidHigh:1020,fdiHigh:1030,manualPressure:false,weatherModel:"ukmo_seamless",weatherMode:"forecast",netWarningEnabled:true,netWarningPct:80,carpNetCount:3,silverNetCount:3,undoConfirmation:"first",windSettings:windDefaults(),customHookBaits:[],customFeedBaits:[]});
 let preferences={...FACTORY_PREFS};
 function validPreferences(p){
     if(!p||typeof p!=="object"||Array.isArray(p)||Object.keys(p).some(k=>!Object.hasOwn(FACTORY_PREFS,k))||typeof p.manualPressure!=="boolean"||!Object.hasOwn(WX_MODELS,p.weatherModel??"ukmo_seamless")||!WX_MODES.includes(p.weatherMode??"forecast"))return false;
     const inRange=(v,min,max,step)=>Number.isFinite(v)&&v>=min&&v<=max&&Math.abs(v/step-Math.round(v/step))<1e-7;
-    return (p.windSettings===undefined||windValid(p.windSettings))&&["always","first","never"].includes(p.undoConfirmation??"first")&&(p.netWarningEnabled===undefined||typeof p.netWarningEnabled==="boolean")&&inRange(p.netWarningPct??80,50,95,5)&&["carpNetCount","silverNetCount"].every(k=>inRange(p[k]??3,1,20,1))&&["carpOz","silverOz"].every(k=>inRange(p[k],1,1600,1))&&
+    return ["customHookBaits","customFeedBaits"].every(k=>p[k]===undefined||validBaitList(p[k]))&&(p.windSettings===undefined||windValid(p.windSettings))&&["always","first","never"].includes(p.undoConfirmation??"first")&&(p.netWarningEnabled===undefined||typeof p.netWarningEnabled==="boolean")&&inRange(p.netWarningPct??80,50,95,5)&&["carpNetCount","silverNetCount"].every(k=>inRange(p[k]??3,1,20,1))&&["carpOz","silverOz"].every(k=>inRange(p[k],1,1600,1))&&
         ["ffiCold","ffiWarm","ffiLow","ffiHigh"].every(k=>inRange(p[k],0,35,0.5))&&p.ffiCold<p.ffiWarm&&p.ffiLow<p.ffiHigh&&
         ["fdiLow","fdiMidLow","fdiMidHigh","fdiHigh"].every(k=>inRange(p[k],925.6,1053.6,0.1))&&p.fdiLow<p.fdiMidLow&&p.fdiMidLow<p.fdiMidHigh&&p.fdiMidHigh<p.fdiHigh;
 }
@@ -160,6 +160,7 @@ function fillLocationChoice(kind,names,current="") {
     select.value=match?"saved:"+match:current?"new":"";
     $("setup-"+kind+"-new").value=match?"":current;
     showNewLocation(kind);
+    if(kind==="lake")select.classList.toggle("awaiting-draw",!select.value);
 }
 function refreshLakeChoices(current="") {
     fillLocationChoice("lake",lakesForVenue(readLocationChoice("venue")),current);
@@ -177,6 +178,20 @@ const BAIT_OPTIONS={
 function validBaitList(list) {
     return Array.isArray(list)&&list.length<=50&&list.every(v=>typeof v==="string"&&v.trim()===v&&v.length>0&&v.length<=80)&&new Set(list).size===list.length;
 }
+function baitLibrary(key){
+    return [...new Set([...BAIT_OPTIONS[key],...(preferences[key==="hookBaits"?"customHookBaits":"customFeedBaits"]??[])])];
+}
+function addCustomBait(key){
+    if(storageBusy||loadFailed||startupRecoveryPending)return false;
+    const input=$("new-"+key),name=input.value.trim(),selected=readBaitChoices(key),library=baitLibrary(key);
+    if(!name||name.length>80){alert("Enter a bait name (1–80 characters).");return false;}
+    if([...library,...selected].some(b=>locationKey(b)===locationKey(name))){alert("This bait already exists.");return false;}
+    if(library.length>=50||selected.length>=50){alert("The bait list is full (50 baits).");return false;}
+    const pref=key==="hookBaits"?"customHookBaits":"customFeedBaits",previous=preferences;
+    preferences={...preferences,[pref]:[...(preferences[pref]??[]),name]};
+    if(!saveState()){preferences=previous;return false;}
+    ++baitRecallGeneration;renderBaitChoices(key,[...selected,name]);$("bait-recall-status").textContent="Tactics selected manually.";input.value="";return true;
+}
 function renderBaitChoices(key,selected=[]) {
     const panel=$("setup-"+key);
     panel.replaceChildren();
@@ -186,12 +201,12 @@ function renderBaitChoices(key,selected=[]) {
         button.setAttribute("aria-pressed",String(i>=0));
         button.dataset.order=i===0?"START":i>0?String(i+1):"";
     }};
-    for(const bait of new Set([...(key==="methods"?savedMethods:BAIT_OPTIONS[key]),...selected])) {
+    for(const bait of new Set([...(key==="methods"?savedMethods:baitLibrary(key)),...selected])) {
         const button=document.createElement("button");
         button.type="button";button.className="bait-choice";button.textContent=bait;
         button.addEventListener("click",()=>{
             const i=panel.selectionOrder.indexOf(bait);
-            if(i>=0)panel.selectionOrder.splice(i,1);else panel.selectionOrder.push(bait);
+            if(i>=0)panel.selectionOrder.splice(i,1);else if(panel.selectionOrder.length<50)panel.selectionOrder.push(bait);
             refresh();
         });
         panel.appendChild(button);
@@ -553,7 +568,7 @@ function matchSetupCSV(match) {
 const DEFAULT_KEEPNET_LIMIT=50;
 const SETUP_STEPS={
     "keepnet-limit":{step:5,min:5,max:Math.floor(Number.MAX_SAFE_INTEGER/5)*5,format:v=>v+" lb"},
-    duration:{step:30,min:30,format:v=>Math.floor(v/60)+"h "+String(v%60).padStart(2,"0")+"m"},
+    duration:{step:15,min:15,format:v=>Math.floor(v/60)+"h "+String(v%60).padStart(2,"0")+"m"},
     peg:{step:1,min:1,initial:1,format:v=>String(v)},
     carp:{step:4,min:1,max:1600,format:v=>formatWeight(v/16)},
     silver:{step:1,min:1,max:1600,format:v=>formatWeight(v/16)},
@@ -562,11 +577,22 @@ const SETUP_STEPS={
     "air-temp":{step:0.1,min:-10,max:40,initial:10,format:v=>v.toFixed(1)+"°C"}
 };
 function setupConfig(key){
-    if(key==="duration"&&$("setup-type").value==="test")return {...SETUP_STEPS.duration,step:1,min:1};
+    if(key==="duration"&&$("setup-type").value==="test")return {...SETUP_STEPS.duration,min:1};
     return SETUP_STEPS[key];
+}
+function durationChoice(value,test){
+    if(test&&value<=1)return 1;
+    return Math.max(15,Math.ceil(value/15)*15);
+}
+function nextDuration(value,direction,test){
+    if(test&&value<=1)return direction>0?15:1;
+    if(test&&value<=15&&direction<0)return 1;
+    return Math.max(15,(direction>0?Math.floor(value/15)+1:Math.ceil(value/15)-1)*15);
 }
 function setSetupValue(key,value) {
     const config=setupConfig(key);
+    if(key==="duration"&&value!=null)value=durationChoice(value,$("setup-type").value==="test");
+    if(key==="peg")$("setup-peg-value").classList.toggle("awaiting-draw",value==null);
     $("setup-"+key).value=value==null?"":String(value);
     $("setup-"+key+"-value").textContent=value==null?(key==="clarity"?"Not assessed":key==="peg"?"Awaiting draw":"—"):config.format(value);
     $("setup-"+key+"-minus").disabled=value!=null&&value<=config.min;
@@ -579,6 +605,7 @@ function setSetupValue(key,value) {
 }
 function adjustSetupValue(key,direction,multiplier=1) {
     const config=setupConfig(key),raw=$("setup-"+key).value;
+    if(key==="duration"){const next=nextDuration(Number(raw),direction,$("setup-type").value==="test");if(Number.isSafeInteger(next*60000))setSetupValue(key,next);return;}
     const next=raw===""||key==="peg"&&!Number.isSafeInteger(Number(raw))?config.initial:key==="duration"||key==="peg"||key==="keepnet-limit"?Number(raw)+direction*config.step*multiplier:Math.round((Number(raw)+direction*config.step)*10)/10;
     if(!Number.isFinite(next))return;
     const bounded=Math.max(config.min,Math.min(config.max??Infinity,next));
@@ -602,10 +629,9 @@ function bindSetupArrow(button,key,direction) {
         delay=setTimeout(()=>{
             repeated=true;
             adjustSetupValue(key,direction);
-            let repeats=0;
             repeat=setInterval(()=>{
                 if(button.disabled||!$("setup-dialog").open){stop();return;}
-                adjustSetupValue(key,direction,key==="duration"&&$("setup-type").value==="test"&&++repeats>12?10:1);
+                adjustSetupValue(key,direction);
             },75);
         },400);
     });
@@ -630,7 +656,7 @@ function validPreparedMatch(p) {
     return p !== null && typeof p === "object" &&
         ["competition","practice","test"].includes(p.type) &&
         ["venue","lake","peg"].every(k => typeof p[k] === "string" && p[k].length <= (k === "peg" ? 30 : 120)) &&
-        Number.isSafeInteger(p.duration) && p.duration > 0 && p.duration % (p.type==="test"?60000:1800000) === 0 &&
+        Number.isSafeInteger(p.duration) && p.duration > 0 && p.duration % (p.type==="test"?60000:900000) === 0 &&
         ["carpAverage","silverAverage"].every(k => Number.isFinite(p[k]) && Number.isInteger(p[k]*16) && p[k]*16 >= 1 && p[k]*16 <= 1600) &&
         (p.clarity === null || Number.isInteger(p.clarity) && p.clarity >= 1 && p.clarity <= 10) &&
         validStartTemperature(p.waterTempC) && validStartTemperature(p.airTempC) && wxDateValid(p.matchDate) && wxLocationValid(p) && wxValid(p.weather) &&
@@ -722,8 +748,8 @@ function matchEvents(match) {
 // R18: BT is derived from the surviving recorded fishing actions, not stored separately.
 const BT_EVENT_TYPES=new Set(["Catch","Lost_Fish","Missed_Bite","Cast","Recast"]);
 const BT_CSV_COLUMNS=["BT_Interval_Seconds","BT_Running_Average_Seconds"];
-function biteTimeSeries(events){
-    let previous=null,totalMs=0,intervals=0,average=null;
+function biteTimeSeries(events,startTime){
+    let previous=Number.isFinite(startTime)?startTime:null,totalMs=0,intervals=0,average=null;
     const rows=events.map(event=>{
         if(!BT_EVENT_TYPES.has(event.type)||!Number.isFinite(event.time))return ["",""];
         if(previous===null){previous=event.time;return ["",""];}
@@ -736,7 +762,7 @@ function biteTimeSeries(events){
 }
 let displayedBiteTime=null;
 function updateBiteTimeDisplay(){
-    const average=biteTimeSeries(matchEvents(state)).average;
+    const average=biteTimeSeries(matchEvents(state),state.startTime).average;
     displayedBiteTime=state.startTime!==null?average:null;
     const ready=state.startTime!==null&&average!==null;
     $("bt-empty").hidden=ready;
@@ -1069,6 +1095,8 @@ const silverWeight = totalWeight(state.silver);
     $("end-match").disabled = storageBusy || loadFailed || startupRecoveryPending || waiting;
     $("end-match").textContent = matchActive() ? "End Match" : waitingForPeg ? "Awaiting peg draw" : waitingForChoices ? "Select bait and method" : preparedMatch ? "Start Match" : "Pre-Match Setup";
     $("end-match").classList.toggle("waiting-peg",waiting);
+    $("end-match").classList.toggle("awaiting-draw",waitingForPeg);
+    $("peg-waiting").classList.toggle("awaiting-draw",waitingForPeg);
     $("end-match").style.backgroundColor = matchActive() ? "#b52c32" : waiting ? "#76501b" : preparedMatch ? "#218c4e" : "#286eb5";
     $("peg-waiting").hidden=!waiting;
     $("peg-waiting").textContent=waitingForPeg?"Awaiting peg draw — open Pre-Match Details to select your peg.":"Open Pre-Match Details and choose at least one hook bait and fishing method." ;
@@ -1273,7 +1301,7 @@ function exportCSV(emergency = false) {
     }
 
     const events=matchEvents(state);
-    const bt=biteTimeSeries(events);
+    const bt=biteTimeSeries(events,state.startTime);
     const common=[new Date(state.startTime).toISOString(),state.endTime!==null?new Date(state.endTime).toISOString():""];
     const rows=[["Match_Start","Match_End","Catch_Number","Catch_Timestamp","Category","Estimated_Weight_lb","Elapsed_Seconds",...MATCH_SETUP_COLUMNS,"Record_Type",...INDICATION_CSV_COLUMNS,...BAIT_CSV_COLUMNS,...WX_EVENT_COLUMNS,...EXTRA_EVENT_COLUMNS,...BT_CSV_COLUMNS].join(",")];
     let catchNumber=0;
@@ -1349,7 +1377,7 @@ async function exportAllMatches() {
         matches.forEach(match => {
 
             const events=matchEvents(match);
-            const bt=biteTimeSeries(events);
+            const bt=biteTimeSeries(events,match.startTime);
             const totalFish=match.carp.length+match.silver.length;
             const totalOz=[...match.carp,...match.silver].reduce((total,fish)=>total+fish.weightOz,0);
             const common=[match.matchId,new Date(match.startTime).toISOString(),new Date(match.endTime).toISOString(),Math.floor((match.endTime-match.startTime)/1000)];
@@ -1417,6 +1445,21 @@ function adjustWeight(category, direction) {
 
     saveState();
     updateDisplay();
+}
+function bindNextWeightHold(button,category,direction){
+    let delay=null,repeat=null,repeated=false;
+    const stop=()=>{clearTimeout(delay);clearInterval(repeat);delay=repeat=null;};
+    const step=()=>{if(button.disabled||storageBusy||loadFailed||startupRecoveryPending||document.visibilityState!=="visible"||document.querySelector("dialog[open]")){stop();return false;}adjustWeight(category,direction);return true;};
+    button.addEventListener("click",event=>{if(repeated&&event.detail!==0){repeated=false;return;}repeated=false;step();});
+    button.addEventListener("pointerdown",event=>{
+        if(!event.isPrimary||event.button!==0)return;
+        stop();repeated=false;button.setPointerCapture?.(event.pointerId);
+        delay=setTimeout(()=>{repeated=true;if(step())repeat=setInterval(step,120);},400);
+    });
+    for(const name of ["pointerup","pointercancel","lostpointercapture","pointerleave"])button.addEventListener(name,stop);
+    button.addEventListener("contextmenu",event=>event.preventDefault());
+    window.addEventListener("blur",stop);
+    document.addEventListener("visibilitychange",()=>{if(document.visibilityState!=="visible")stop();});
 }
 function lockAverageWeight(category) {
     if (storageBusy || loadFailed || startupRecoveryPending) return;
@@ -1858,6 +1901,7 @@ $("net-count-cancel").addEventListener("click",()=>$("net-count-dialog").close()
 $("net-count-dialog").addEventListener("close",()=>{netCountDraft=null;});
 $("recast-button").addEventListener("click",recordRecast);
 $("add-method-setup").addEventListener("click",()=>addCustomMethod("setup"));
+for(const key of ["hookBaits","feedBaits"])$("add-"+key).addEventListener("click",()=>addCustomBait(key));
 $("add-method-settings").addEventListener("click",()=>addCustomMethod("settings"));
 $("timer-tick-enabled").checked=tickEnabled;
 $("timer-tick-enabled").addEventListener("change",()=>{
@@ -1882,21 +1926,7 @@ $("empty-match-end").addEventListener("click",()=>{$("empty-match-dialog").close
 $("empty-match-cancel").addEventListener("click",()=>$("empty-match-dialog").close());
 
 
-$("carp-weight-minus").addEventListener("click", () => {
-    adjustWeight("carp", -1);
-});
-
-$("carp-weight-plus").addEventListener("click", () => {
-    adjustWeight("carp", 1);
-});
-
-$("silver-weight-minus").addEventListener("click", () => {
-    adjustWeight("silver", -1);
-});
-
-$("silver-weight-plus").addEventListener("click", () => {
-    adjustWeight("silver", 1);
-});
+for(const category of NET_CATEGORIES)for(const [suffix,direction] of [["minus",-1],["plus",1]])bindNextWeightHold($(category+"-weight-"+suffix),category,direction);
 // Activate long-press average weight locking
 setupWeightLongPress("carp");
 setupWeightLongPress("silver");
@@ -1920,28 +1950,28 @@ function openSetup() {
     renderBaitChoices("hookBaits",p.hookBaits??[]);
     renderBaitChoices("feedBaits",p.feedBaits??[]);
     renderBaitChoices("methods",p.methods??[]);
-    $("new-method-setup").value="";
+    $("new-method-setup").value="";$("new-hookBaits").value="";$("new-feedBaits").value="";
     ++baitRecallGeneration;$("bait-recall-status").textContent="";
     $("setup-dialog").showModal();
-    wxBeginSetupGPS();
+    wxSetupChanged();
 }
 bindSetupControls();
 bindAutoReturn();
 bindPreferences();wxBind();wxRender();
 $("timer-toggle").addEventListener("click",toggleTimerDisplay);
-$("setup-type").addEventListener("change",()=>{const v=Number($("setup-duration").value),cfg=setupConfig("duration");setSetupValue("duration",Math.max(cfg.min,Math.ceil(v/cfg.step)*cfg.step));});
+$("setup-type").addEventListener("change",()=>setSetupValue("duration",Number($("setup-duration").value)));
 $("setup-form").addEventListener("submit",event=>{
     event.preventDefault();
     if (matchActive() || storageBusy || loadFailed || startupRecoveryPending) return;
     const draft={postcode:wxPostcode($("setup-postcode").value),matchDate:$("setup-date").value,type:$("setup-type").value,venue:readLocationChoice("venue"),lake:readLocationChoice("lake"),peg:$("setup-peg").value.trim(),duration:Number($("setup-duration").value)*60000,carpAverage:Number($("setup-carp").value)/16,silverAverage:Number($("setup-silver").value)/16,clarity:$("setup-clarity").value===""?null:Number($("setup-clarity").value),waterTempC:$("setup-water-temp").value===""?null:Number($("setup-water-temp").value),airTempC:$("setup-air-temp").value===""?null:Number($("setup-air-temp").value),hookBaits:readBaitChoices("hookBaits"),feedBaits:readBaitChoices("feedBaits"),methods:readBaitChoices("methods"),keepnetLimitLb:Number($("setup-keepnet-limit").value)};
     const gps=wxSetupGPSFor(draft);
-    if (savePreparedMatch(draft,$("setup-remember-location").checked,gps)) {if(gps)wxSaveCatalog(preparedMatch,gps);$("setup-dialog").close();wxRefresh(preparedMatch,true);}
+    if (savePreparedMatch(draft,$("setup-remember-location").checked,gps)) {if(gps)wxSaveCatalog(preparedMatch,gps,gps.source==="postcode");$("setup-dialog").close();wxRefresh(preparedMatch,true);}
     else alert("Setup not saved. Your previous preparation is retained. Please retry.");
 });
 $("setup-venue").addEventListener("change",()=>{showNewLocation("venue");$("setup-postcode").value=savedLocations.find(v=>locationKey(v.venue)===locationKey(readLocationChoice("venue")))?.postcode??"";refreshLakeChoices();recallVenueBaits();});
 $("setup-venue-new").addEventListener("input",()=>{refreshLakeChoices();++baitRecallGeneration;});
 $("setup-venue-new").addEventListener("change",recallVenueBaits);
-$("setup-lake").addEventListener("change",()=>{showNewLocation("lake");recallVenueBaits();});
+$("setup-lake").addEventListener("change",()=>{showNewLocation("lake");$("setup-lake").classList.toggle("awaiting-draw",!$("setup-lake").value);recallVenueBaits();});
 $("setup-lake-new").addEventListener("input",()=>{++baitRecallGeneration;});
 $("setup-lake-new").addEventListener("change",recallVenueBaits);
 for(const key of ["hookBaits","feedBaits","methods"]){
