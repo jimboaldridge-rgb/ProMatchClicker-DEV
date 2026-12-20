@@ -661,8 +661,9 @@ footer #settings-button{width:48px;min-height:48px;margin:4px auto;display:block
 #net-count-status{color:var(--orange)}
 #net-count-status:empty{display:none}
 #timer [hidden]{display:none!important}
-#timer .timer-bt-unit{font-size:.56em;color:#fff;font-weight:600}
-#timer.timer-final-hour .timer-bt-unit,#timer.timer-expired .timer-bt-unit{color:inherit}
+#timer.timer-action-overdue{color:var(--red)}
+#timer-toggle.last-action-mode #timer-label{font-size:9px;letter-spacing:.2px}
+#bt-actions-slider{width:100%;min-height:44px;accent-color:var(--green)}
 
 /* R20 setup and reading source */
 #setup-form input#setup-date{width:70%;max-width:220px;min-width:0;margin:5px auto 0;display:block;-webkit-appearance:none;appearance:none}
