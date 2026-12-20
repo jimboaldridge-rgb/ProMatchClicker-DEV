@@ -1440,8 +1440,9 @@ function adjustWeight(category, direction) {
         currentOz + direction * stepOz
     );
 
-    state[nextWeightKey] =
-        newOz === averageOz ? null : newOz / 16;
+    const next=newOz===averageOz?null:newOz/16;
+    if(state[nextWeightKey]===next)return;
+    state[nextWeightKey]=next;
 
     saveState();
     updateDisplay();
