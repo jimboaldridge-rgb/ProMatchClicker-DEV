@@ -20,7 +20,7 @@ function wxNew(p){const v=savedLocations.find(x=>locationKey(x.venue)===location
 function wxContext(){return matchActive()?state:preparedMatch;}
 function wxSetup(ctx){return ctx===state?state.matchSetup:ctx;}
 function wxEnsure(ctx){if(!ctx)return null;return ctx.weather??(ctx.weather=wxNew(wxSetup(ctx)??{venue:"",lake:""}));}
-function wxLatest(w,id,t=Infinity){for(let i=(w?.batches?.length??0)-1;i>=0;i--){const b=w.batches[i];if(b.at>t)continue;const m=b.models.find(x=>x.id===id);if(m)return {b,m};}return null;}
+function wxLatest(w,id,t=Infinity){for(let i=(w?.batches?.length??0)-1;i>=0;i--){const b=w.batches[i];if(b.at>t||wxCoords(w.coords)&&wxDistance(w.coords,b.coords)>500)continue;const m=b.models.find(x=>x.id===id);if(m)return {b,m};}return null;}
 function wxRow(m,t){if(!m?.rows?.length)return null;const h=Math.floor(t/3600000)*3600000;return m.rows.find(r=>r[0]===h)??null;}
 function wxManual(w,t=Infinity){return [...(w?.manual??[])].reverse().find(m=>m.at<=t)??{pressure:null,air:null,water:null};}
 function wxTarget(ctx){if(ctx===state)return Date.now();const date=ctx?.matchDate,now=new Date(),today=[now.getFullYear(),String(now.getMonth()+1).padStart(2,"0"),String(now.getDate()).padStart(2,"0")].join("-");return date&&date!==today?Date.parse(date+"T12:00:00Z"):Date.now();}
@@ -150,7 +150,7 @@ async function wxRefresh(ctx=wxContext(),force=false){
             c={lat:d.result?.latitude,lon:d.result?.longitude,source:"postcode"};
             if(!wxCoords(c))throw Error("Postcode not found");
             if(ctx!==wxContext())return;
-            const prev=ctx.weather;ctx.weather={...prev,coords:c};if(!wxPersist(ctx,prev))return;wxSaveCatalog(ctx,c,true);
+            const prev=ctx.weather;if(wxCoords(prev.coords)){c=prev.coords;}else{ctx.weather={...prev,coords:c};if(!wxPersist(ctx,prev))return;wxSaveCatalog(ctx,c,true);}
         }
         if(!wxCoords(c))throw Error("Add a venue postcode or confirm GPS location");
         const start=Date.now(),prior=ctx.weather,cutoff=Math.floor(start/3600000)*3600000;
@@ -224,7 +224,7 @@ function wxRenderSetupGPS(){
     if(!$("setup-dialog").open)return;
     const p=wxSetupSelection(),valid=wxValidPostcode(p.postcode),el=$("setup-gps-status");
     $("setup-weather-button").hidden=!valid;
-    el.textContent=!valid?"Enter a venue postcode to check location.":wxSetupStatus||"Checking venue location…";
+    el.textContent=!valid?"Enter a venue postcode to check location.":(wxSetupStatus||"Checking venue location…")+(wxCoords(wxSetupFix)?wxDistance(wxSetupKnown(p),wxSetupFix)<=500?" Device GPS acquired near venue.":" Device GPS acquired; venue weather uses postcode.":"");
     el.classList.toggle("gps-ready",valid&&wxCoords(wxSetupKnown(p)));
 }
 function wxSetupChanged(){
@@ -248,12 +248,12 @@ function wxSetupChanged(){
 function wxStart(){
     if(!matchActive())return;
     const match=state,original=match.weather?.coords;
-    wxRefresh(match,true);
     wxDeviceGPS(c=>{
-        if(state!==match||!matchActive()||!wxCoords(c))return;
-        const prev=wxEnsure(match);match.weather={...prev,coords:c};
-        if(!wxPersist(match,prev))return;
-        if(wxDistance(original,c)<=500)wxSaveCatalog(match,c);
+        if(state!==match||!matchActive())return;
+        if(wxCoords(c)){
+            const prev=wxEnsure(match);match.weather={...prev,coords:c};
+            if(wxPersist(match,prev)&&wxDistance(original,c)<=500)wxSaveCatalog(match,c);
+        }
         wxRefresh(match,true);
     });
 }
