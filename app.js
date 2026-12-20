@@ -29,7 +29,7 @@ const PREF_STEPS=[
     ["fdi-midhigh","fdiMidHigh",1,925.6,1053.6,v=>v.toFixed(1)+" hPa"],
     ["fdi-high","fdiHigh",1,925.6,1053.6,v=>v.toFixed(1)+" hPa"]
 ];
-function preferenceValue(key){return matchActive()&&key.endsWith('NetCount')?netCount(key==='carpNetCount'?'carp':'silver'):preferences[key];}
+function preferenceValue(key){if(key==='biteTimeActions'&&matchActive())return biteTimeWindow(state);return matchActive()&&key.endsWith('NetCount')?netCount(key==='carpNetCount'?'carp':'silver'):preferences[key];}
 function preferenceCandidate(spec,direction){
     const [,key,step,min,max]=spec;
     return {...preferences,[key]:Math.round(Math.max(min,Math.min(max,preferenceValue(key)+direction*step))*10)/10};
@@ -44,9 +44,9 @@ function renderPreferences(){
             $(id+"-"+suffix).disabled=storageBusy||loadFailed||startupRecoveryPending||next[key]===preferenceValue(key)||!validPreferences(next)||!netPrefsAllowed(next,key)||key==='netWarningPct'&&!preferences.netWarningEnabled;
         }
     }
-    $("bt-actions-slider").value=String(preferences.biteTimeActions);
+    $("bt-actions-slider").value=String(preferenceValue("biteTimeActions"));
     $("bt-actions-slider").disabled=storageBusy||loadFailed||startupRecoveryPending;
-    $("reset-bt-actions").disabled=storageBusy||loadFailed||startupRecoveryPending||preferences.biteTimeActions===5;
+    $("reset-bt-actions").disabled=storageBusy||loadFailed||startupRecoveryPending||preferenceValue("biteTimeActions")===5;
     $("undo-confirmation").value=preferences.undoConfirmation??"first";
     $("undo-confirmation").disabled=storageBusy||loadFailed||startupRecoveryPending;
     $("net-warning-enabled").checked=preferences.netWarningEnabled;
