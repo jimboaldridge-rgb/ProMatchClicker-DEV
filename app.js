@@ -445,7 +445,10 @@ function updateNetDisplay(){
         const net=currentNet(category),count=netCount(category),oz=netWeightOz(category,net),limit=state.matchSetup?.keepnetLimitLb??DEFAULT_KEEPNET_LIMIT;
         const visible=state.startTime!==null;
         button.disabled=!canEditEvents()||count<=1;
-        button.textContent=visible?"NET "+net+"/"+count+" · "+formatWeight(oz/16):"NET --";
+        $(category+"-net-number").textContent=visible?String(net):"--";
+        $(category+"-net-maximum").textContent=visible?"/"+count:"";
+        $(category+"-net-weight").textContent=visible?formatWeight(oz/16):"--";
+        $(category+"-net-number").classList.toggle("net-number-active",visible);
         button.setAttribute("aria-label",category+" keepnet "+net+" of "+count+", "+formatWeight(oz/16)+". Tap to select next net.");
         const warning=visible?netWarning(oz,limit):"";
         counter.classList.toggle("net-warning",warning==="net-warning");
@@ -651,6 +654,30 @@ function matchEvents(match) {
         ...(match.tacticChanges??[]),
         ...recastList(match).map(f=>({...f,type:f.kind??"Recast"}))
     ].sort((a,b)=>a.time-b.time||compareActions(a,b));
+}
+// R18: BT is derived from the surviving recorded fishing actions, not stored separately.
+const BT_EVENT_TYPES=new Set(["Catch","Lost_Fish","Missed_Bite","Cast","Recast"]);
+const BT_CSV_COLUMNS=["BT_Interval_Seconds","BT_Running_Average_Seconds"];
+function biteTimeSeries(events){
+    let previous=null,totalMs=0,intervals=0,average=null;
+    const rows=events.map(event=>{
+        if(!BT_EVENT_TYPES.has(event.type)||!Number.isFinite(event.time))return ["",""];
+        if(previous===null){previous=event.time;return ["",""];}
+        const ms=Math.max(0,event.time-previous);
+        previous=event.time;totalMs+=ms;intervals++;
+        average=Math.round(totalMs/intervals/1000);
+        return [Math.round(ms/1000),average];
+    });
+    return {rows,average};
+}
+function updateBiteTimeDisplay(){
+    const average=biteTimeSeries(matchEvents(state)).average;
+    const ready=state.startTime!==null&&average!==null;
+    $("bt-empty").hidden=ready;
+    $("bt-value").hidden=!ready;
+    $("bt-minutes").textContent=ready?String(Math.floor(average/60)):"";
+    $("bt-seconds").textContent=ready?String(average%60).padStart(2,"0"):"";
+    $("bite-time").setAttribute("aria-label",ready?"Average bite time "+Math.floor(average/60)+" minutes "+average%60+" seconds":"Average bite time not yet available");
 }
 const INDICATION_CSV_COLUMNS=["Event_Number","Event_Timestamp","Match_Total_Lost_Fish","Match_Total_Missed_Bites"];
 function indicationCSV(match,event=null,index=null) {
@@ -937,6 +964,7 @@ const silverWeight = totalWeight(state.silver);
     updateNetDisplay();
     updateRecastDisplay();
     updateUndoDisplay();
+    updateBiteTimeDisplay();
     $("fishing-selection-hint").hidden=!matchActive()||canRecordFishing();
     $("fishing-selection-hint").textContent=!availableHookBaits().length||!availableMethods().length?"This older match has no hook bait or method choices. You can undo or end it, but cannot record new catches or indications.":"Select a current hook bait and fishing method below to enable fishing buttons.";
 
@@ -1178,14 +1206,15 @@ function exportCSV(emergency = false) {
     }
 
     const events=matchEvents(state);
+    const bt=biteTimeSeries(events);
     const common=[new Date(state.startTime).toISOString(),state.endTime!==null?new Date(state.endTime).toISOString():""];
-    const rows=[["Match_Start","Match_End","Catch_Number","Catch_Timestamp","Category","Estimated_Weight_lb","Elapsed_Seconds",...MATCH_SETUP_COLUMNS,"Record_Type",...INDICATION_CSV_COLUMNS,...BAIT_CSV_COLUMNS,...WX_EVENT_COLUMNS,...EXTRA_EVENT_COLUMNS].join(",")];
+    const rows=[["Match_Start","Match_End","Catch_Number","Catch_Timestamp","Category","Estimated_Weight_lb","Elapsed_Seconds",...MATCH_SETUP_COLUMNS,"Record_Type",...INDICATION_CSV_COLUMNS,...BAIT_CSV_COLUMNS,...WX_EVENT_COLUMNS,...EXTRA_EVENT_COLUMNS,...BT_CSV_COLUMNS].join(",")];
     let catchNumber=0;
     events.forEach((event,index)=>{
         const caught=event.type==="Catch";
-        rows.push([...common,caught?++catchNumber:"",caught?new Date(event.time).toISOString():"",event.category??"",caught?event.weightOz/16:"",Math.floor((event.time-state.startTime)/1000),...matchSetupCSV(state),event.type,...indicationCSV(state,event,index+1),...baitCSV(state,event),...wxEventCSV(event),...extraEventCSV(event)].join(","));
+        rows.push([...common,caught?++catchNumber:"",caught?new Date(event.time).toISOString():"",event.category??"",caught?event.weightOz/16:"",Math.floor((event.time-state.startTime)/1000),...matchSetupCSV(state),event.type,...indicationCSV(state,event,index+1),...baitCSV(state,event),...wxEventCSV(event),...extraEventCSV(event),...bt.rows[index]].join(","));
     });
-    if(!events.length)rows.push([...common,"","","","","",...matchSetupCSV(state),"Match_Summary",...indicationCSV(state),...baitCSV(state),...wxEventCSV(null,state),...extraEventCSV(null)].join(","));
+    if(!events.length)rows.push([...common,"","","","","",...matchSetupCSV(state),"Match_Summary",...indicationCSV(state),...baitCSV(state),...wxEventCSV(null,state),...extraEventCSV(null),"",bt.average??""].join(","));
 
     const blob = new Blob(
         [rows.join("\r\n")],
@@ -1247,20 +1276,21 @@ async function exportAllMatches() {
             "Record_Type",
             ...MATCH_SETUP_COLUMNS,
             ...INDICATION_CSV_COLUMNS,
-            ...BAIT_CSV_COLUMNS,...WX_EVENT_COLUMNS,...EXTRA_EVENT_COLUMNS
+            ...BAIT_CSV_COLUMNS,...WX_EVENT_COLUMNS,...EXTRA_EVENT_COLUMNS,...BT_CSV_COLUMNS
         ].join(",")];
 
         matches.forEach(match => {
 
             const events=matchEvents(match);
+            const bt=biteTimeSeries(events);
             const totalFish=match.carp.length+match.silver.length;
             const totalOz=[...match.carp,...match.silver].reduce((total,fish)=>total+fish.weightOz,0);
             const common=[match.matchId,new Date(match.startTime).toISOString(),new Date(match.endTime).toISOString(),Math.floor((match.endTime-match.startTime)/1000)];
-            rows.push([...common,"","","","","","",totalFish,totalOz/16,"Match_Summary",...matchSetupCSV(match),...indicationCSV(match),...baitCSV(match),...wxEventCSV(null,match),...extraEventCSV(null)].join(","));
+            rows.push([...common,"","","","","","",totalFish,totalOz/16,"Match_Summary",...matchSetupCSV(match),...indicationCSV(match),...baitCSV(match),...wxEventCSV(null,match),...extraEventCSV(null),"",bt.average??""].join(","));
             let catchNumber=0;
             events.forEach((event,index)=>{
                 const caught=event.type==="Catch";
-                rows.push([...common,caught?++catchNumber:"",caught?new Date(event.time).toISOString():"",event.category??"",caught?event.weightOz/16:"",caught?event.weightOz:"",Math.floor((event.time-match.startTime)/1000),totalFish,totalOz/16,event.type,...matchSetupCSV(match),...indicationCSV(match,event,index+1),...baitCSV(match,event),...wxEventCSV(event),...extraEventCSV(event)].join(","));
+                rows.push([...common,caught?++catchNumber:"",caught?new Date(event.time).toISOString():"",event.category??"",caught?event.weightOz/16:"",caught?event.weightOz:"",Math.floor((event.time-match.startTime)/1000),totalFish,totalOz/16,event.type,...matchSetupCSV(match),...indicationCSV(match,event,index+1),...baitCSV(match,event),...wxEventCSV(event),...extraEventCSV(event),...bt.rows[index]].join(","));
             });
         });
 
