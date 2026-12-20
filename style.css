@@ -635,3 +635,17 @@ footer #settings-button{width:48px;min-height:48px;margin:4px auto;display:block
 #wind-settings .wind-score-row output{text-align:center;font-weight:700}
 #wind-settings #wind-reset,#wind-settings #wind-use-season{width:100%;margin-top:8px}
 #wind-settings #wind-use-season[hidden]{display:none}
+
+/* R18: two-line keepnet controls and compact bite-time display. */
+.keepnet-panels{margin-top:2px}
+.keepnet-panels .net-button{min-height:60px;padding:7px 5px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;line-height:1.15;color:#fff;font-weight:700}
+.net-heading{font-size:14px;white-space:nowrap}
+.net-number{font-size:20px;font-variant-numeric:tabular-nums}
+.net-number-active{color:var(--green)}
+.net-weight{font-size:15px;font-variant-numeric:tabular-nums}
+.header-controls{align-items:center;justify-self:end;min-width:0}
+#bite-time{font-size:clamp(9px,2.65vw,12px);font-weight:700;line-height:1.25;white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--muted);text-align:center}
+#bite-time .bt-number{font-size:clamp(12px,3.6vw,16px);color:var(--green);font-weight:800}
+#bite-time .bt-unit{font-size:0.85em;color:#fff;font-weight:600}
+#bite-time [hidden]{display:none!important}
+@media(max-width:350px){#bite-time{font-size:9px}#bite-time .bt-number{font-size:12px}}
