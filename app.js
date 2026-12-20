@@ -3,12 +3,12 @@ const MATCH_DURATION = 5 * 60 * 60 * 1000;
 
 const $ = id => document.getElementById(id);
 
-const FACTORY_PREFS=Object.freeze({carpOz:32,silverOz:2,ffiCold:7,ffiWarm:10,ffiLow:7,ffiHigh:30,fdiLow:1000,fdiMidLow:1010,fdiMidHigh:1020,fdiHigh:1030,manualPressure:false,weatherModel:"ukmo_seamless",weatherMode:"forecast",netWarningEnabled:true,netWarningPct:80,carpNetCount:3,silverNetCount:3,undoConfirmation:"first"});
+const FACTORY_PREFS=Object.freeze({carpOz:32,silverOz:2,ffiCold:7,ffiWarm:10,ffiLow:7,ffiHigh:30,fdiLow:1000,fdiMidLow:1010,fdiMidHigh:1020,fdiHigh:1030,manualPressure:false,weatherModel:"ukmo_seamless",weatherMode:"forecast",netWarningEnabled:true,netWarningPct:80,carpNetCount:3,silverNetCount:3,undoConfirmation:"first",windSettings:windDefaults()});
 let preferences={...FACTORY_PREFS};
 function validPreferences(p){
     if(!p||typeof p!=="object"||Array.isArray(p)||Object.keys(p).some(k=>!Object.hasOwn(FACTORY_PREFS,k))||typeof p.manualPressure!=="boolean"||!Object.hasOwn(WX_MODELS,p.weatherModel??"ukmo_seamless")||!WX_MODES.includes(p.weatherMode??"forecast"))return false;
     const inRange=(v,min,max,step)=>Number.isFinite(v)&&v>=min&&v<=max&&Math.abs(v/step-Math.round(v/step))<1e-7;
-    return ["always","first","never"].includes(p.undoConfirmation??"first")&&(p.netWarningEnabled===undefined||typeof p.netWarningEnabled==="boolean")&&inRange(p.netWarningPct??80,50,95,5)&&["carpNetCount","silverNetCount"].every(k=>inRange(p[k]??3,1,20,1))&&["carpOz","silverOz"].every(k=>inRange(p[k],1,1600,1))&&
+    return (p.windSettings===undefined||windValid(p.windSettings))&&["always","first","never"].includes(p.undoConfirmation??"first")&&(p.netWarningEnabled===undefined||typeof p.netWarningEnabled==="boolean")&&inRange(p.netWarningPct??80,50,95,5)&&["carpNetCount","silverNetCount"].every(k=>inRange(p[k]??3,1,20,1))&&["carpOz","silverOz"].every(k=>inRange(p[k],1,1600,1))&&
         ["ffiCold","ffiWarm","ffiLow","ffiHigh"].every(k=>inRange(p[k],0,35,0.5))&&p.ffiCold<p.ffiWarm&&p.ffiLow<p.ffiHigh&&
         ["fdiLow","fdiMidLow","fdiMidHigh","fdiHigh"].every(k=>inRange(p[k],925.6,1053.6,0.1))&&p.fdiLow<p.fdiMidLow&&p.fdiMidLow<p.fdiMidHigh&&p.fdiMidHigh<p.fdiHigh;
 }
@@ -33,6 +33,7 @@ function preferenceCandidate(spec,direction){
     return {...preferences,[key]:Math.round(Math.max(min,Math.min(max,preferenceValue(key)+direction*step))*10)/10};
 }
 function renderPreferences(){
+    windRenderSettings();
     for(const spec of PREF_STEPS){
         const [id,key,,,,format]=spec;
         $(id+"-value").textContent=format(preferenceValue(key));
@@ -60,6 +61,7 @@ function applyPreferences(next,key=null){
     renderPreferences();updateDisplay();return true;
 }
 function bindPreferences(){
+    windBind();
     $("undo-confirmation").addEventListener("change",()=>{if(!applyPreferences({...preferences,undoConfirmation:$("undo-confirmation").value}))renderPreferences();});
     for(const spec of PREF_STEPS)for(const [suffix,direction] of [["minus",-1],["plus",1]])$(spec[0]+"-"+suffix).addEventListener("click",()=>applyPreferences(preferenceCandidate(spec,direction),spec[1]));
     $("reset-fish-defaults").addEventListener("click",()=>applyPreferences({...preferences,carpOz:32,silverOz:2}));
