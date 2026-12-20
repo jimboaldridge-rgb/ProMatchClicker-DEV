@@ -70,6 +70,8 @@ function wxSnapshot(t=Date.now()){
 function wxRender(){
     const ctx=wxContext(),w=ctx?.weather,t=wxTarget(ctx),q=wxReading(w,t),v=q.values;
     for(const [k,id,unit] of [["pressure","pressure-reading"," hPa"],["air","air-reading"," °C"],["water","water-reading"," °C"]])$(id).textContent=k[0].toUpperCase()+" "+(v[k]===null?"--":v[k].toFixed(1))+unit;
+    const estimated=v.water!==null&&["estimated","calibrated"].includes(q.sources.water);$("water-estimated-marker").hidden=!estimated;
+    $("water-reading").setAttribute("aria-label",v.water===null?"Water temperature unavailable":v.water.toFixed(1)+" degrees Celsius"+(estimated?" estimated":" measured"));
     const label=$("weather-test-label");label.hidden=false;label.textContent=(w?.mode??preferences.weatherMode??"forecast").toUpperCase();
     const ind=weatherIndication(v.pressure??preferences.fdiMidLow,v.water??preferences.ffiCold);
     const ffi=wxFFI(q,w,ctx,t),arrow=wxFFIArrow(q,w,ctx,t,ffi),el=$("ffi-preview");el.textContent=ffi.score===null?"--":ffi.score+"%"+(arrow?" "+arrow:"");
@@ -190,43 +192,128 @@ function wxAcceptGPS(ctx,c){
     if(!wxPersist(ctx,prev))return;
     wxSaveCatalog(ctx,c);wxCandidate=null;wxRefresh(ctx,true);
 }
-/* GPS permission is requested only from setup, never on Start Match. */
-let wxSetupGeneration=0,wxSetupFix=null,wxSetupConfirmed=null,wxSetupStatus="Location not checked",wxSetupPending=false;
+/* R20: postcode is the venue reference; device GPS is requested separately. */
+let wxSetupGeneration=0,wxSetupFix=null,wxSetupVenue=null,wxSetupStatus="",wxSetupPostcode="",wxSetupPending=false,wxSetupDelay=null,wxSetupLookup=null;
 function wxSetupSelection(){return {venue:readLocationChoice("venue"),lake:readLocationChoice("lake"),postcode:wxPostcode($("setup-postcode").value)};}
-function wxSetupKey(p){return JSON.stringify([locationKey(p.venue),locationKey(p.lake),wxPostcode(p.postcode)]);}
+function wxPostcodeKey(value){return wxPostcode(value).replace(/\s/g,"");}
+function wxValidPostcode(value){return /^(?:GIR0AA|[A-Z]{1,2}\d[A-Z\d]?\d[A-Z]{2})$/.test(wxPostcodeKey(value));}
 function wxSetupKnown(p){
-    return preparedMatch&&wxSetupKey(preparedMatch)===wxSetupKey(p)?preparedMatch.weather?.coords??wxNew(p).coords:wxNew(p).coords;
+    const key=wxPostcodeKey(p.postcode);
+    if(key&&key===wxSetupPostcode&&wxCoords(wxSetupVenue))return wxSetupVenue;
+    const entry=savedLocations.find(v=>locationKey(v.venue)===locationKey(p.venue)&&wxPostcodeKey(v.postcode)===key);
+    if(entry&&wxCoords(entry.coords)&&entry.coords.source==="postcode")return entry.coords;
+    return null;
 }
 function wxSetupGPSFor(p){
-    if(!wxCoords(wxSetupFix))return null;
-    return wxSetupConfirmed===wxSetupKey(p)||wxDistance(wxSetupKnown(p),wxSetupFix)<=500?wxSetupFix:null;
+    const known=wxSetupKnown(p);
+    return wxCoords(known)&&wxDistance(known,wxSetupFix)<=500?wxSetupFix:known;
+}
+function wxDeviceGPS(done){
+    if(!navigator.geolocation){done(null);return;}
+    try{navigator.geolocation.getCurrentPosition(pos=>{
+        const c={lat:pos.coords.latitude,lon:pos.coords.longitude,accuracy:pos.coords.accuracy,source:"gps",at:Date.now()};
+        done(wxCoords(c)&&Number.isFinite(c.accuracy)&&c.accuracy<=100?c:null);
+    },()=>done(null),{enableHighAccuracy:true,timeout:12000,maximumAge:0});}catch{done(null);}
+}
+async function wxResolvePostcode(postcode){
+    const d=await wxJSON("https://api.postcodes.io/postcodes/"+encodeURIComponent(wxPostcodeKey(postcode)));
+    const c={lat:d.result?.latitude,lon:d.result?.longitude,source:"postcode"};
+    if(!wxCoords(c))throw Error("Postcode not found");return c;
 }
 function wxRenderSetupGPS(){
     if(!$("setup-dialog").open)return;
-    const p=wxSetupSelection(),ready=!!wxSetupGPSFor(p),known=wxCoords(wxSetupKnown(p)),el=$("setup-gps-status");
-    el.textContent=ready?"GPS location confirmed for this match.":wxSetupStatus+(known?" Saved venue location available.":"");
-    el.classList.toggle("gps-ready",ready);
-    $("setup-gps-use").hidden=!wxCoords(wxSetupFix)||ready;
-    $("setup-gps-retry").disabled=wxSetupPending;
+    const p=wxSetupSelection(),valid=wxValidPostcode(p.postcode),el=$("setup-gps-status");
+    $("setup-weather-button").hidden=!valid;
+    el.textContent=!valid?"Enter a venue postcode to check location.":wxSetupStatus||"Checking venue location…";
+    el.classList.toggle("gps-ready",valid&&wxCoords(wxSetupKnown(p)));
 }
-function wxBeginSetupGPS(){
-    const generation=++wxSetupGeneration;
-    wxSetupFix=null;wxSetupConfirmed=null;wxSetupPending=false;
-    const finish=(message,c=null)=>{
+function wxSetupChanged(){
+    if(!$("setup-dialog").open)return;
+    const p=wxSetupSelection(),key=wxValidPostcode(p.postcode)?wxPostcodeKey(p.postcode):"";
+    if(key===wxSetupPostcode){wxRenderSetupGPS();return;}
+    clearTimeout(wxSetupDelay);const generation=++wxSetupGeneration;
+    wxSetupPostcode=key;wxSetupFix=null;wxSetupVenue=null;wxSetupLookup=null;wxSetupPending=false;wxSetupStatus="";
+    wxRenderSetupGPS();if(!key)return;
+    wxSetupDelay=setTimeout(()=>{
         if(generation!==wxSetupGeneration||!$("setup-dialog").open)return;
-        wxSetupFix=c;wxSetupPending=false;wxSetupStatus=message;wxRenderSetupGPS();
-    };
-    if(!navigator.geolocation){finish("GPS unavailable. Setup can continue.");return;}
-    wxSetupPending=true;wxSetupStatus="Requesting GPS location…";wxRenderSetupGPS();
-    try{navigator.geolocation.getCurrentPosition(pos=>{
-        const c={lat:pos.coords.latitude,lon:pos.coords.longitude,accuracy:pos.coords.accuracy,source:"gps",at:Date.now()};
-        if(!wxCoords(c)||!Number.isFinite(c.accuracy)||c.accuracy>100){finish("GPS accuracy insufficient. Use saved location or retry.");return;}
-        finish("GPS acquired. Only use it if you are at the selected match venue.",c);
-    },()=>finish("GPS unavailable or permission denied. Setup can continue."),{enableHighAccuracy:true,timeout:12000,maximumAge:0});}
-    catch{finish("GPS unavailable. Setup can continue.");}
+        wxSetupPending=true;wxSetupStatus="Checking venue postcode and GPS…";wxRenderSetupGPS();
+        const current=()=>generation===wxSetupGeneration&&$("setup-dialog").open;
+        wxDeviceGPS(c=>{if(!current())return;wxSetupFix=c;wxRenderSetupGPS();});
+        const known=wxSetupKnown(p);
+        wxSetupLookup=(wxCoords(known)?Promise.resolve(known):wxResolvePostcode(p.postcode)).then(c=>{
+            if(current()){wxSetupVenue=c;wxSetupStatus="Venue postcode located. GPS is refreshed at match start.";wxSetupPending=false;wxRenderSetupGPS();}return c;
+        }).catch(()=>{if(current()){wxSetupStatus="Postcode location unavailable. Setup can continue offline.";wxSetupPending=false;wxRenderSetupGPS();}return null;});
+    },350);
 }
 function wxStart(){
-    if(matchActive())wxRefresh(state,true);
+    if(!matchActive())return;
+    const match=state,original=match.weather?.coords;
+    wxRefresh(match,true);
+    wxDeviceGPS(c=>{
+        if(state!==match||!matchActive()||!wxCoords(c))return;
+        const prev=wxEnsure(match);match.weather={...prev,coords:c};
+        if(!wxPersist(match,prev))return;
+        if(wxDistance(original,c)<=500)wxSaveCatalog(match,c);
+        wxRefresh(match,true);
+    });
+}
+/* Venue weather preview: independent of current device GPS and match records. */
+const WX_PREVIEW_CACHE="PMCDEV_venue_weather_preview_v1";
+let wxPreviewGeneration=0;
+function wxPreviewKey(postcode,model){return wxPostcodeKey(postcode)+"|"+model;}
+function wxPreviewRead(key){
+    try{const entries=JSON.parse(localStorage.getItem(WX_PREVIEW_CACHE)||"{}"),v=entries[key];
+        return v&&Number.isFinite(v.at)&&wxCoords(v.coords)&&Array.isArray(v.rows)&&v.rows.length<=73&&v.rows.every(r=>Array.isArray(r)&&r.length===4&&Number.isFinite(r[0])&&r.slice(1).every(n=>n===null||Number.isFinite(n)))?v:null;
+    }catch{return null;}
+}
+function wxPreviewSave(key,value){
+    try{const entries=JSON.parse(localStorage.getItem(WX_PREVIEW_CACHE)||"{}");entries[key]=value;
+        localStorage.setItem(WX_PREVIEW_CACHE,JSON.stringify(Object.fromEntries(Object.entries(entries).sort((a,b)=>b[1].at-a[1].at).slice(0,12))));return true;
+    }catch{return false;}
+}
+function wxPreviewRows(data,now){
+    const end=Math.floor(now/3600000)*3600000;
+    const rows=wxRows(data,null,null,end).filter(r=>r[0]>=end-72*3600000&&r[0]<=end);
+    const byTime=new Map(rows.map(r=>[r[0],[r[0],r[2],r[1],r[10]]]));
+    return Array.from({length:73},(_,i)=>{const t=end-(72-i)*3600000;return byTime.get(t)??[t,null,null,null];});
+}
+function wxPreviewChart(id,rows,series,unit){
+    const svg=$(id),ns="http://www.w3.org/2000/svg";svg.replaceChildren();
+    const add=(tag,attrs,label)=>{const n=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,String(v));if(label!==undefined)n.textContent=label;svg.appendChild(n);return n;};
+    const values=rows.flatMap(r=>series.map(s=>r[s.index])).filter(Number.isFinite);
+    if(!values.length){add("text",{x:160,y:65,"text-anchor":"middle",fill:"#aab7c4","font-size":12},"No data available");return;}
+    let min=Math.min(...values),max=Math.max(...values);const pad=Math.max(unit==="hPa"?1:.5,(max-min)*.08);min-=pad;max+=pad;
+    const X=i=>39+i*272/Math.max(1,rows.length-1),Y=v=>12+(max-v)*94/(max-min);
+    for(let i=0;i<4;i++){const v=max-i*(max-min)/3,y=Y(v);add("line",{x1:39,x2:311,y1:y,y2:y,stroke:"#344454","stroke-dasharray":"3 3"});add("text",{x:35,y:y+3,"text-anchor":"end",fill:"#aab7c4","font-size":9},v.toFixed(unit==="hPa"?0:1));}
+    for(const s of series){let path="",last=false;rows.forEach((r,i)=>{const v=r[s.index];if(!Number.isFinite(v)){last=false;return;}path+=(last?" L":" M")+X(i).toFixed(2)+" "+Y(v).toFixed(2);last=true;});if(path)add("path",{d:path,fill:"none",stroke:s.color,"stroke-width":2,"stroke-linejoin":"round"});rows.forEach((r,i)=>{if(Number.isFinite(r[s.index])&&!Number.isFinite(rows[i-1]?.[s.index])&&!Number.isFinite(rows[i+1]?.[s.index]))add("circle",{cx:X(i),cy:Y(r[s.index]),r:2,fill:s.color});});}
+    for(const [i,label] of [[0,"−72h"],[24,"−48h"],[48,"−24h"],[72,"End"]])add("text",{x:X(i),y:123,fill:"#aab7c4","font-size":9,"text-anchor":i===0?"start":i===72?"end":"middle"},label);
+}
+function wxPreviewRender(value,model,notice){
+    const rows=value?.rows??[],end=rows.at(-1)?.[0];
+    $("setup-weather-status").textContent=notice+(value?" · "+WX_MODELS[model]+" · downloaded "+new Date(value.at).toLocaleString("en-GB"):"");
+    $("setup-weather-period").textContent=end?new Date(end-72*3600000).toLocaleString("en-GB")+" – "+new Date(end).toLocaleString("en-GB"):"";
+    wxPreviewChart("setup-pressure-chart",rows,[{index:1,color:"#ffd166"}],"hPa");
+    wxPreviewChart("setup-temperature-chart",rows,[{index:2,color:"#fb923c"},{index:3,color:"#60a5fa"}],"°C");
+    const summary=(index,unit)=>{const first=rows[0]?.[index],last=rows.at(-1)?.[index];return Number.isFinite(last)?last.toFixed(1)+unit+(Number.isFinite(first)?" ("+(last-first>=0?"+":"")+(last-first).toFixed(1)+unit+" over 72h)":" (change unavailable)"):"Unavailable";};
+    $("setup-weather-pressure").textContent=summary(1," hPa");$("setup-weather-air").textContent=summary(2,"°C");$("setup-weather-water").textContent=summary(3,"°C");
+}
+async function wxOpenSetupWeather(){
+    const p=wxSetupSelection();if(!wxValidPostcode(p.postcode))return;
+    const generation=++wxPreviewGeneration,model=preparedMatch&&wxPostcodeKey(preparedMatch.postcode)===wxPostcodeKey(p.postcode)?preparedMatch.weather?.model??preferences.weatherModel:preferences.weatherModel;
+    const key=wxPreviewKey(p.postcode,model),cached=wxPreviewRead(key),dialog=$("setup-weather-dialog");
+    $("setup-weather-title").textContent="Previous 72 hours · "+p.postcode;
+    dialog.showModal();wxPreviewRender(cached,model,cached?"Cached data — refreshing…":"Downloading venue weather…");
+    const current=()=>generation===wxPreviewGeneration&&dialog.open;
+    if(navigator.onLine===false){wxPreviewRender(cached,model,cached?"Offline — cached data":"Offline — no cached data for this postcode and model");return;}
+    try{
+        const coords=wxSetupKnown(p)??await wxSetupLookup??await wxResolvePostcode(p.postcode);
+        if(!wxCoords(coords))throw Error("Venue postcode unavailable");
+        const query=new URLSearchParams({latitude:String(coords.lat),longitude:String(coords.lon),models:model,hourly:WX_FIELDS.join(","),wind_speed_unit:"mph",timezone:"GMT",timeformat:"unixtime",past_days:"14",forecast_days:"1"});
+        const data=await wxJSON("https://api.open-meteo.com/v1/forecast?"+query),at=Date.now(),rows=wxPreviewRows(data,at);
+        if(!rows.some(r=>r.slice(1).some(Number.isFinite)))throw Error("No historical model data");
+        const value={at,coords,rows},saved=wxPreviewSave(key,value);
+        if(current())wxPreviewRender(value,model,saved?"Model history and estimated water":"Model history — cache could not be saved");
+    }catch(e){if(current())wxPreviewRender(cached,model,"Weather unavailable: "+e.message+(cached?" — cached data":""));}
 }
 function wxOpen(){
     const ctx=wxContext(),w=ctx?wxEnsure(ctx):null;wxDraft={...wxManual(w)};wxDraftMode=w?.mode??preferences.weatherMode??"forecast";
@@ -260,10 +347,11 @@ function wxBind(){
         if(!wxContext()||storageBusy||loadFailed||startupRecoveryPending)return;
         wxDraftMode=WX_MODES[(WX_MODES.indexOf(wxDraftMode)+direction+WX_MODES.length)%WX_MODES.length];wxRenderDialog();
     });
-    $("setup-gps-retry").addEventListener("click",wxBeginSetupGPS);
-    $("setup-gps-use").addEventListener("click",()=>{if(wxCoords(wxSetupFix)) {wxSetupConfirmed=wxSetupKey(wxSetupSelection());wxRenderSetupGPS();}});
-    for(const id of ["setup-venue","setup-lake","setup-venue-new","setup-lake-new","setup-postcode"])for(const event of ["change","input"])$(id).addEventListener(event,()=>{queueMicrotask(wxRenderSetupGPS);});
-    $("setup-dialog").addEventListener("close",()=>{++wxSetupGeneration;wxSetupPending=false;});
+    for(const id of ["setup-venue","setup-lake","setup-venue-new","setup-lake-new","setup-postcode"])for(const event of ["change","input"])$(id).addEventListener(event,()=>{queueMicrotask(wxSetupChanged);});
+    $("setup-dialog").addEventListener("close",()=>{++wxSetupGeneration;clearTimeout(wxSetupDelay);wxSetupPostcode="";wxSetupFix=null;wxSetupVenue=null;wxSetupLookup=null;wxSetupPending=false;});
+    $("setup-weather-button").addEventListener("click",wxOpenSetupWeather);
+    $("setup-weather-close").addEventListener("click",()=>$("setup-weather-dialog").close());
+    $("setup-weather-dialog").addEventListener("close",()=>{++wxPreviewGeneration;});
     $("wx-model-prev").addEventListener("click",()=>wxCycleModel(-1));$("wx-model-next").addEventListener("click",()=>wxCycleModel(1));
     $("wx-refresh").addEventListener("click",()=>wxRefresh(wxContext(),true));
     $("wx-gps-accept").addEventListener("click",()=>{if(wxCandidate&&wxCandidate.ctx===wxContext()&&confirm("Use this GPS location for the match and remember it for this lake?"))wxAcceptGPS(wxCandidate.ctx,wxCandidate.c);});
