@@ -619,3 +619,15 @@ footer #settings-button{width:48px;min-height:48px;margin:4px auto;display:block
 #guide-export-pdf{background:#286eb5}
 #clear-test-history{background:#8c3338}
 #guide-pdf-status{font-size:13px;color:var(--muted)}
+
+/* R16 wind: preserve existing header line and independently colour values. */
+#wind-reading{white-space:nowrap}
+#wind-settings{border-top:1px solid var(--border);margin-top:12px}
+#wind-settings #wind-active-season{font-size:14px;color:var(--muted);text-transform:capitalize}
+#wind-settings .wind-tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:8px 0}
+#wind-settings .wind-tabs button[aria-pressed=true]{background:#286eb5}
+#wind-settings .wind-score-row{display:grid;grid-template-columns:minmax(0,1fr) 44px 40px 44px;gap:5px;align-items:center;margin:5px 0}
+#wind-settings .wind-score-row button{padding:0;font-size:22px}
+#wind-settings .wind-score-row output{text-align:center;font-weight:700}
+#wind-settings #wind-reset,#wind-settings #wind-use-season{width:100%;margin-top:8px}
+#wind-settings #wind-use-season[hidden]{display:none}
