@@ -271,9 +271,9 @@ function wxPreviewSave(key,value){
         localStorage.setItem(WX_PREVIEW_CACHE,JSON.stringify(Object.fromEntries(Object.entries(entries).sort((a,b)=>b[1].at-a[1].at).slice(0,12))));return true;
     }catch{return false;}
 }
-function wxPreviewRows(data,now){
+function wxPreviewRows(data,now,history=null){
     const end=Math.floor(now/3600000)*3600000;
-    const rows=wxRows(data,null,null,end).filter(r=>r[0]>=end-72*3600000&&r[0]<=end);
+    const rows=wxRows(data,null,history,end).filter(r=>r[0]>=end-72*3600000&&r[0]<=end);
     const byTime=new Map(rows.map(r=>[r[0],[r[0],r[2],r[1],r[10]]]));
     return Array.from({length:73},(_,i)=>{const t=end-(72-i)*3600000;return byTime.get(t)??[t,null,null,null];});
 }
@@ -290,7 +290,7 @@ function wxPreviewChart(id,rows,series,unit){
 }
 function wxPreviewRender(value,model,notice){
     const rows=value?.rows??[],end=rows.at(-1)?.[0];
-    $("setup-weather-status").textContent=notice+(value?" · "+WX_MODELS[model]+" · downloaded "+new Date(value.at).toLocaleString("en-GB"):"");
+    $("setup-weather-status").textContent=notice+(value?" · "+WX_MODELS[model]+(value.historyFill?" · water estimate uses best-match historical air gap fill":"")+" · downloaded "+new Date(value.at).toLocaleString("en-GB"):"");
     $("setup-weather-period").textContent=end?new Date(end-72*3600000).toLocaleString("en-GB")+" – "+new Date(end).toLocaleString("en-GB"):"";
     wxPreviewChart("setup-pressure-chart",rows,[{index:1,color:"#ffd166"}],"hPa");
     wxPreviewChart("setup-temperature-chart",rows,[{index:2,color:"#fb923c"},{index:3,color:"#60a5fa"}],"°C");
@@ -309,9 +309,19 @@ async function wxOpenSetupWeather(){
         const coords=wxSetupKnown(p)??await wxSetupLookup??await wxResolvePostcode(p.postcode);
         if(!wxCoords(coords))throw Error("Venue postcode unavailable");
         const query=new URLSearchParams({latitude:String(coords.lat),longitude:String(coords.lon),models:model,hourly:WX_FIELDS.join(","),wind_speed_unit:"mph",timezone:"GMT",timeformat:"unixtime",past_days:"14",forecast_days:"1"});
-        const data=await wxJSON("https://api.open-meteo.com/v1/forecast?"+query),at=Date.now(),rows=wxPreviewRows(data,at);
+        const data=await wxJSON("https://api.open-meteo.com/v1/forecast?"+query),at=Date.now();
+        let rows=wxPreviewRows(data,at),historyFill=false;
+        if(rows.some(r=>r[3]===null)){
+            try{
+                const q=new URLSearchParams({latitude:String(coords.lat),longitude:String(coords.lon),models:"best_match",hourly:"temperature_2m",timezone:"GMT",timeformat:"unixtime",past_days:"14",forecast_days:"1"});
+                const d=await wxJSON("https://api.open-meteo.com/v1/forecast?"+q);
+                const history=new Map((d.hourly?.time??[]).map((t,i)=>[t*1000,wxNum(d.hourly.temperature_2m?.[i])]));
+                const filled=wxPreviewRows(data,at,history);
+                historyFill=filled.some((r,i)=>r[3]!==null&&rows[i][3]===null);if(historyFill)rows=filled;
+            }catch{/* Keep available selected-model data; no fabricated values. */}
+        }
         if(!rows.some(r=>r.slice(1).some(Number.isFinite)))throw Error("No historical model data");
-        const value={at,coords,rows},saved=wxPreviewSave(key,value);
+        const value={at,coords,rows,historyFill},saved=wxPreviewSave(key,value);
         if(current())wxPreviewRender(value,model,saved?"Model history and estimated water":"Model history — cache could not be saved");
     }catch(e){if(current())wxPreviewRender(cached,model,"Weather unavailable: "+e.message+(cached?" — cached data":""));}
 }
