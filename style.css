@@ -696,3 +696,6 @@ footer #settings-button{width:48px;min-height:48px;margin:4px auto;display:block
 #match-forecast-dialog h3{font-size:13px}
 #match-forecast-close,#match-forecast-refresh,#match-forecast-button{width:100%}
 #match-forecast-button[hidden]{display:none}
+
+#match-results-dialog select{width:100%;min-height:44px;background:#101820;color:white;border:1px solid #475569;border-radius:8px;font-size:16px;padding:8px}
+#result-other-position-label[hidden]{display:none}
