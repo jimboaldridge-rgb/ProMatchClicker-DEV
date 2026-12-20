@@ -230,7 +230,7 @@ function wxStart(){
 function wxOpen(){
     const ctx=wxContext(),w=ctx?wxEnsure(ctx):null;wxDraft={...wxManual(w)};wxDraftMode=w?.mode??preferences.weatherMode??"forecast";
     if(!preferences.manualPressure)wxDraft.pressure=null;
-    $("weather-dialog").showModal();$("weather-heading").focus({preventScroll:true});wxRenderDialog();
+    $("weather-dialog").showModal();$("weather-dialog").scrollTop=0;$("weather-heading").focus({preventScroll:true});wxRenderDialog();
 }
 function wxApply(clear=false){
     const ctx=wxContext();if(!ctx||storageBusy||loadFailed)return;
