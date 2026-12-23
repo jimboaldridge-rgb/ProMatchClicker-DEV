@@ -700,3 +700,5 @@ footer #settings-button{width:48px;min-height:48px;margin:4px auto;display:block
 
 #match-results-dialog select{width:100%;min-height:44px;background:#101820;color:white;border:1px solid #475569;border-radius:8px;font-size:16px;padding:8px}
 #result-other-position-label[hidden]{display:none}
+
+.about-content{padding:12px 4px;line-height:1.55}.about-content h3{text-align:center;color:#4ade80;font-size:24px;margin:8px 0}.about-tagline,.about-content footer{text-align:center;color:#b0bec5;font-size:13px}.about-content p{font-size:14px;text-align:left;margin:16px 0}.about-content footer{border-top:1px solid #405363;padding-top:12px}
