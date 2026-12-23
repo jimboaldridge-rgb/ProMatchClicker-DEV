@@ -3,13 +3,22 @@ const MATCH_DURATION = 5 * 60 * 60 * 1000;
 
 const $ = id => document.getElementById(id);
 
-const FACTORY_PREFS=Object.freeze({carpOz:32,silverOz:2,ffiCold:7,ffiWarm:10,ffiLow:7,ffiHigh:30,fdiLow:1000,fdiMidLow:1010,fdiMidHigh:1020,fdiHigh:1030,manualPressure:false,weatherModel:"ukmo_seamless",weatherMode:"forecast",netWarningEnabled:true,netWarningPct:80,carpNetCount:3,silverNetCount:3,undoConfirmation:"first",windSettings:windDefaults(),customHookBaits:[],customFeedBaits:[],biteTimeActions:5});
+const FACTORY_PREFS=Object.freeze({carpOz:32,silverOz:2,ffiCold:7,ffiWarm:10,ffiLow:7,ffiHigh:30,fdiLow:1000,fdiMidLow:1010,fdiMidHigh:1020,fdiHigh:1030,manualPressure:false,weatherModel:"ukmo_seamless",weatherMode:"forecast",netWarningEnabled:true,netWarningPct:80,carpNetCount:3,silverNetCount:3,undoConfirmation:"first",windSettings:windDefaults(),customHookBaits:[],customFeedBaits:[],biteTimeActions:5,personalReels:[]});
 let preferences={...FACTORY_PREFS};
 function validBiteTimeActions(n){return Number.isInteger(n)&&n>=2&&n<=100;}
+function validPersonalReels(list){
+    return Array.isArray(list)&&list.every(r=>r&&typeof r.name==="string"&&r.name.trim()===r.name&&r.name.length>0&&r.name.length<=120&&Number.isFinite(r.cm)&&r.cm>0&&Number.isSafeInteger(Math.round(r.cm*10))&&Math.abs(r.cm*10-Math.round(r.cm*10))<1e-7)&&new Set(list.map(r=>r.name.toLowerCase())).size===list.length;
+}
+function personalReelCandidate(list,index,name,raw){
+    name=name.trim();if(!/^\d+(?:\.\d)?$/.test(raw.trim()))return null;
+    const next=list.slice(),entry={name,cm:Number(raw)};
+    if(index===null)next.push(entry);else if(Number.isInteger(index)&&index>=0&&index<next.length)next[index]=entry;else return null;
+    return validPersonalReels(next)?next:null;
+}
 function validPreferences(p){
     if(!p||typeof p!=="object"||Array.isArray(p)||Object.keys(p).some(k=>!Object.hasOwn(FACTORY_PREFS,k))||typeof p.manualPressure!=="boolean"||!Object.hasOwn(WX_MODELS,p.weatherModel??"ukmo_seamless")||!WX_MODES.includes(p.weatherMode??"forecast"))return false;
     const inRange=(v,min,max,step)=>Number.isFinite(v)&&v>=min&&v<=max&&Math.abs(v/step-Math.round(v/step))<1e-7;
-    return (p.biteTimeActions===undefined||validBiteTimeActions(p.biteTimeActions))&&["customHookBaits","customFeedBaits"].every(k=>p[k]===undefined||validBaitList(p[k]))&&(p.windSettings===undefined||windValid(p.windSettings))&&["always","first","never"].includes(p.undoConfirmation??"first")&&(p.netWarningEnabled===undefined||typeof p.netWarningEnabled==="boolean")&&inRange(p.netWarningPct??80,50,95,5)&&["carpNetCount","silverNetCount"].every(k=>inRange(p[k]??3,1,20,1))&&["carpOz","silverOz"].every(k=>inRange(p[k],1,1600,1))&&
+    return (p.personalReels===undefined||validPersonalReels(p.personalReels))&&(p.biteTimeActions===undefined||validBiteTimeActions(p.biteTimeActions))&&["customHookBaits","customFeedBaits"].every(k=>p[k]===undefined||validBaitList(p[k]))&&(p.windSettings===undefined||windValid(p.windSettings))&&["always","first","never"].includes(p.undoConfirmation??"first")&&(p.netWarningEnabled===undefined||typeof p.netWarningEnabled==="boolean")&&inRange(p.netWarningPct??80,50,95,5)&&["carpNetCount","silverNetCount"].every(k=>inRange(p[k]??3,1,20,1))&&["carpOz","silverOz"].every(k=>inRange(p[k],1,1600,1))&&
         ["ffiCold","ffiWarm","ffiLow","ffiHigh"].every(k=>inRange(p[k],0,35,0.5))&&p.ffiCold<p.ffiWarm&&p.ffiLow<p.ffiHigh&&
         ["fdiLow","fdiMidLow","fdiMidHigh","fdiHigh"].every(k=>inRange(p[k],925.6,1053.6,0.1))&&p.fdiLow<p.fdiMidLow&&p.fdiMidLow<p.fdiMidHigh&&p.fdiMidHigh<p.fdiHigh;
 }
@@ -34,7 +43,36 @@ function preferenceCandidate(spec,direction){
     const [,key,step,min,max]=spec;
     return {...preferences,[key]:Math.round(Math.max(min,Math.min(max,preferenceValue(key)+direction*step))*10)/10};
 }
+let personalReelEdit=null;
+function resetPersonalReelForm(){
+    personalReelEdit=null;$("reel-name").value="";$("reel-cm").value="";$("reel-save").textContent="Add Reel";$("reel-cancel").hidden=true;
+}
+function renderPersonalReels(){
+    const list=$("personal-reel-list"),reels=preferences.personalReels??[],blocked=storageBusy||loadFailed||startupRecoveryPending;
+    list.replaceChildren();$("reel-save").disabled=blocked;
+    if(!reels.length){list.textContent="No reels added yet.";return;}
+    reels.forEach((r,i)=>{
+        const row=document.createElement("div");row.className="personal-reel-row";
+        const name=document.createElement("strong");name.textContent=r.name;
+        const value=document.createElement("span");value.textContent=r.cm.toFixed(1)+" cm per turn";
+        const edit=document.createElement("button");edit.type="button";edit.textContent="Edit";edit.disabled=blocked;
+        edit.addEventListener("click",()=>{personalReelEdit=i;$("reel-name").value=r.name;$("reel-cm").value=r.cm.toFixed(1);$("reel-save").textContent="Save Reel";$("reel-cancel").hidden=false;$("reel-status").textContent="";$("reel-name").focus();});
+        const remove=document.createElement("button");remove.type="button";remove.textContent="Remove";remove.disabled=blocked;
+        remove.addEventListener("click",()=>{if(!confirm("Remove "+r.name+"?"))return;const next=(preferences.personalReels??[]).filter((_,j)=>j!==i);if(applyPreferences({...preferences,personalReels:next},"personalReels")){resetPersonalReelForm();$("reel-status").textContent="Reel removed.";}else $("reel-status").textContent="Unable to save. Please retry.";});
+        const info=document.createElement("div");info.append(name,value);row.append(info,edit,remove);list.append(row);
+    });
+}
+function bindPersonalReels(){
+    $("reel-save").addEventListener("click",()=>{
+        const next=personalReelCandidate(preferences.personalReels??[],personalReelEdit,$("reel-name").value,$("reel-cm").value);
+        if(!next){$("reel-status").textContent="Enter a unique reel name and positive centimetres per turn (up to one decimal place).";return;}
+        if(applyPreferences({...preferences,personalReels:next},"personalReels")){resetPersonalReelForm();$("reel-status").textContent="Reel saved.";}else $("reel-status").textContent="Unable to save. Please retry.";
+    });
+    $("reel-cancel").addEventListener("click",()=>{resetPersonalReelForm();$("reel-status").textContent="";});
+    $("settings-dialog").addEventListener("close",()=>{resetPersonalReelForm();$("reel-status").textContent="";});
+}
 function renderPreferences(){
+    renderPersonalReels();
     windRenderSettings();
     for(const spec of PREF_STEPS){
         const [id,key,,,,format]=spec;
@@ -67,6 +105,7 @@ function applyPreferences(next,key=null){
     renderPreferences();updateDisplay();return true;
 }
 function bindPreferences(){
+    bindPersonalReels();
     windBind();
     $("bt-actions-slider").addEventListener("input",()=>{$("bt-actions-value").textContent=$("bt-actions-slider").value;});
     $("bt-actions-slider").addEventListener("change",()=>{if(!applyPreferences({...preferences,biteTimeActions:Number($("bt-actions-slider").value)},"biteTimeActions"))renderPreferences();});
