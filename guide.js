@@ -23,7 +23,7 @@
     render();
 })();
 
-/* R24: offline PDF from every guide topic, including collapsed content. */
+/* R25: offline PDF from every guide topic, including collapsed content. */
 (() => {
     "use strict";
     const clean = value => String(value).replace(/\u00b0/g," deg ").replace(/\u00d7/g," x ").replace(/\u2192/g," -> ").replace(/\u2191/g,"Up").replace(/\u2193/g,"Down").replace(/[\u2212\u2013\u2014]/g,"-").replace(/[\u2018\u2019]/g,"'").replace(/[\u201c\u201d]/g,'"').replace(/\u00b7/g," - ").replace(/[^\x20-\x7e]/g," ").replace(/\s+/g," ").trim();
@@ -33,7 +33,7 @@
         const write=(x,y,text,size=11,bold=false,color="0.12 0.17 0.23")=>page.push("BT /"+(bold?"F2":"F1")+" "+size+" Tf "+color+" rg 1 0 0 1 "+x+" "+y+" Tm ("+escape(text)+") Tj ET");
         const nextPage=()=>{
             if(page.length){write(44,29,"ProMatchClicker DEV | User guide",9);write(505,29,"Page "+(pages.length+1),9);pages.push(page.join("\n"));}
-            page=[];write(44,803,"ProMatchClicker",21,true,"0.12 0.34 0.47");write(44,781,"Complete User Guide | v0.2.5 PREVIEW R24 | "+date,10);page.push("0.12 0.34 0.47 RG 44 769 m 551 769 l S");y=748;
+            page=[];write(44,803,"ProMatchClicker",21,true,"0.12 0.34 0.47");write(44,781,"Complete User Guide | v0.2.5 PREVIEW R25 | "+date,10);page.push("0.12 0.34 0.47 RG 44 769 m 551 769 l S");y=748;
         };
         const wrap=(text,size,bold)=>{
             const lines=[];let line="";
@@ -92,7 +92,7 @@
             const pdf=buildGuidePDF(guideTopics(),new Date().toLocaleDateString("en-GB"),measure);
             const blob=new Blob([pdf],{type:"application/pdf"});
             const url=URL.createObjectURL(blob),link=document.createElement("a");
-            link.href=url;link.download="ProMatchClicker_DEV_R24_User_Guide.pdf";document.body.appendChild(link);link.click();link.remove();
+            link.href=url;link.download="ProMatchClicker_DEV_R25_User_Guide.pdf";document.body.appendChild(link);link.click();link.remove();
             setTimeout(()=>URL.revokeObjectURL(url),60000);
             status.textContent="PDF generated. Check Files or Downloads, or use the PDF preview share menu.";
         }catch(error){status.textContent="PDF export failed: "+error.message;}
