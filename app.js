@@ -3,7 +3,16 @@ const MATCH_DURATION = 5 * 60 * 60 * 1000;
 
 const $ = id => document.getElementById(id);
 
-const FACTORY_PREFS=Object.freeze({carpOz:32,silverOz:2,ffiCold:7,ffiWarm:10,ffiLow:7,ffiHigh:30,fdiLow:1000,fdiMidLow:1010,fdiMidHigh:1020,fdiHigh:1030,manualPressure:false,weatherModel:"ukmo_seamless",weatherMode:"forecast",netWarningEnabled:true,netWarningPct:80,carpNetCount:3,silverNetCount:3,undoConfirmation:"first",windSettings:windDefaults(),customHookBaits:[],customFeedBaits:[],biteTimeActions:5,personalReels:[],rodSetup:{float:null,feeder:null,pole:null},buttonVisibility:{}});
+const DEFAULT_PREDICTION=[20,20,10,20,30];
+function validPrediction(p){return Array.isArray(p)&&p.length===5&&p.every(v=>Number.isInteger(v)&&v>=0&&v<=100)&&p.reduce((a,b)=>a+b,0)===100;}
+function predictionProfile(m){return m.predictionProfile??(m.endTime===null?preferences.predictionProfile:DEFAULT_PREDICTION)??DEFAULT_PREDICTION;}
+function predictWeight(m,now,profile){if(m.startTime===null)return {weight:null,expected:0};const elapsed=Math.max(0,(m.endTime??now)-m.startTime),progress=Math.min(5,5*elapsed/m.duration),expected=profile.reduce((a,v,i)=>a+v*Math.max(0,Math.min(1,progress-i)),0),weight=totalWeight(m.carp)+totalWeight(m.silver);return {expected,weight:m.endTime!==null||progress>=5?weight:elapsed<900000||expected<=0?null:weight*100/expected};}
+function predictionCSV(m){if(m.startTime===null)return Array(7).fill("");const p=predictionProfile(m),x=predictWeight(m,Date.now(),p);return [...p,Number(x.expected.toFixed(2)),x.weight===null?"":Number(x.weight.toFixed(2))];}
+function predictionInputs(){return Array.from({length:5},(_,i)=>{const v=$("prediction-"+i).value;return v.trim()===""?NaN:Number(v);});}
+function predictionStatus(){const p=predictionInputs(),sum=p.reduce((a,b)=>a+b,0);$("prediction-total").textContent=Number.isFinite(sum)?"Total: "+sum+"%":"Enter all five percentages";$("prediction-save").disabled=!validPrediction(p)||storageBusy||loadFailed||startupRecoveryPending;}
+function renderPredictionSettings(){const p=preferences.predictionProfile??DEFAULT_PREDICTION;p.forEach((v,i)=>{$("prediction-"+i).value=v;});predictionStatus();}
+function savePrediction(p){if(!validPrediction(p))return;const previous=state.predictionProfile;if(matchActive())state.predictionProfile=[...p];if(!applyPreferences({...preferences,predictionProfile:[...p]},"predictionProfile")){if(previous===undefined)delete state.predictionProfile;else state.predictionProfile=previous;renderPredictionSettings();}else $("prediction-total").textContent="Total: 100% — saved";}
+const FACTORY_PREFS=Object.freeze({carpOz:32,silverOz:2,ffiCold:7,ffiWarm:10,ffiLow:7,ffiHigh:30,fdiLow:1000,fdiMidLow:1010,fdiMidHigh:1020,fdiHigh:1030,manualPressure:false,weatherModel:"ukmo_seamless",weatherMode:"forecast",netWarningEnabled:true,netWarningPct:80,carpNetCount:3,silverNetCount:3,undoConfirmation:"first",windSettings:windDefaults(),customHookBaits:[],customFeedBaits:[],biteTimeActions:5,personalReels:[],rodSetup:{float:null,feeder:null,pole:null},buttonVisibility:{},predictionProfile:[20,20,10,20,30]});
 let preferences={...FACTORY_PREFS};
 function validBiteTimeActions(n){return Number.isInteger(n)&&n>=2&&n<=100;}
 function validPersonalReels(list){
@@ -26,7 +35,7 @@ function rodRows(events){let setup=null;return events.map(e=>{if(e.rodSetup!==un
 function validPreferences(p){
     if(!p||typeof p!=="object"||Array.isArray(p)||Object.keys(p).some(k=>!Object.hasOwn(FACTORY_PREFS,k))||typeof p.manualPressure!=="boolean"||!Object.hasOwn(WX_MODELS,p.weatherModel??"ukmo_seamless")||!WX_MODES.includes(p.weatherMode??"forecast"))return false;
     const inRange=(v,min,max,step)=>Number.isFinite(v)&&v>=min&&v<=max&&Math.abs(v/step-Math.round(v/step))<1e-7;
-    return (p.rodSetup===undefined||validRodSetup(p.rodSetup))&&(p.buttonVisibility===undefined||validButtonVisibility(p.buttonVisibility))&&(p.personalReels===undefined||validPersonalReels(p.personalReels))&&(p.biteTimeActions===undefined||validBiteTimeActions(p.biteTimeActions))&&["customHookBaits","customFeedBaits"].every(k=>p[k]===undefined||validBaitList(p[k]))&&(p.windSettings===undefined||windValid(p.windSettings))&&["always","first","never"].includes(p.undoConfirmation??"first")&&(p.netWarningEnabled===undefined||typeof p.netWarningEnabled==="boolean")&&inRange(p.netWarningPct??80,50,95,5)&&["carpNetCount","silverNetCount"].every(k=>inRange(p[k]??3,1,20,1))&&["carpOz","silverOz"].every(k=>inRange(p[k],1,1600,1))&&
+    return (p.predictionProfile===undefined||validPrediction(p.predictionProfile))&&(p.rodSetup===undefined||validRodSetup(p.rodSetup))&&(p.buttonVisibility===undefined||validButtonVisibility(p.buttonVisibility))&&(p.personalReels===undefined||validPersonalReels(p.personalReels))&&(p.biteTimeActions===undefined||validBiteTimeActions(p.biteTimeActions))&&["customHookBaits","customFeedBaits"].every(k=>p[k]===undefined||validBaitList(p[k]))&&(p.windSettings===undefined||windValid(p.windSettings))&&["always","first","never"].includes(p.undoConfirmation??"first")&&(p.netWarningEnabled===undefined||typeof p.netWarningEnabled==="boolean")&&inRange(p.netWarningPct??80,50,95,5)&&["carpNetCount","silverNetCount"].every(k=>inRange(p[k]??3,1,20,1))&&["carpOz","silverOz"].every(k=>inRange(p[k],1,1600,1))&&
         ["ffiCold","ffiWarm","ffiLow","ffiHigh"].every(k=>inRange(p[k],0,35,0.5))&&p.ffiCold<p.ffiWarm&&p.ffiLow<p.ffiHigh&&
         ["fdiLow","fdiMidLow","fdiMidHigh","fdiHigh"].every(k=>inRange(p[k],925.6,1053.6,0.1))&&p.fdiLow<p.fdiMidLow&&p.fdiMidLow<p.fdiMidHigh&&p.fdiMidHigh<p.fdiHigh;
 }
@@ -104,6 +113,7 @@ function bindRodSetup(){
  for(const k of ["rod","lost","missed","recast","weather","undo","exports","stats"])$("visible-"+k).addEventListener("change",()=>{if(!applyPreferences({...preferences,buttonVisibility:{...preferences.buttonVisibility,[k]:$("visible-"+k).checked}},"buttonVisibility"))renderButtonVisibility();});
 }
 function renderPreferences(){
+    renderPredictionSettings();
     renderButtonVisibility();
     renderPersonalReels();
     windRenderSettings();
@@ -138,6 +148,9 @@ function applyPreferences(next,key=null){
     renderPreferences();updateDisplay();return true;
 }
 function bindPreferences(){
+    for(let i=0;i<5;i++)$("prediction-"+i).addEventListener("input",predictionStatus);
+    $("prediction-save").addEventListener("click",()=>savePrediction(predictionInputs()));
+    $("prediction-reset").addEventListener("click",()=>{DEFAULT_PREDICTION.forEach((v,i)=>$("prediction-"+i).value=v);predictionStatus();});
     bindRodSetup();
     bindPersonalReels();
     windBind();
@@ -1166,6 +1179,9 @@ function liveCSV(m){const x=liveStats(m,m.endTime??Date.now(),biteTimeWindow(m))
 function renderLiveStats(){const x=liveStats(state,Date.now(),biteTimeWindow(state)),num=(v,s="")=>v==null?"—":v.toFixed(1)+s,clock=v=>v==null?"—":Math.floor(v/60)+":"+String(Math.floor(v%60)).padStart(2,"0"),hour=v=>v?formatWeight(v.weight)+" · "+new Date(v.from).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"})+"–"+new Date(v.to).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"}):"—";const values=x?[clock(x.since),clock(x.average),num(x.weight," lb"),num(x.carp),num(x.silver),x.trend+(x.momentum==null?"":" "+num(x.momentum,"%")),num(x.conversion,"%"),hour(x.best),hour(x.worst)]:Array(9).fill("—");values.forEach((v,i)=>$("live-stat-"+i).textContent=v);$("live-stat-5").style.color=x?.momentum>=20?"#4ade80":x?.momentum>=5?"#a3e635":x?.momentum<=-20?"#f87171":x?.momentum<=-5?"#fb923c":x?.momentum!=null?"#facc15":"";$("live-window").textContent="Last "+biteTimeWindow(state)+" catch intervals; landed fish only. Best/worst: completed match hours.";}
 function updateDisplay() {
     renderLiveStats();
+    const prediction=predictWeight(state,Date.now(),predictionProfile(state));
+    $("projected-weight").textContent=prediction.weight===null?"-- lb -- oz":formatWeight(prediction.weight);
+    $("prediction-hint").textContent=state.startTime===null?"Starts after 15 minutes":state.endTime!==null?"Final estimated catch weight":prediction.weight===null?"Waiting for sufficient match progress":"Expected catch share: "+prediction.expected.toFixed(1)+"%";
     applyButtonVisibility();
     wxRender();
     $("export-weather").disabled=matchActive()||resultsPending()||storageBusy||state.endTime===null;$("export-all-weather").disabled=matchActive()||resultsPending()||storageBusy;
@@ -1210,17 +1226,6 @@ const silverWeight = totalWeight(state.silver);
     $("fishing-selection-hint").hidden=!matchActive()||canRecordFishing();
     $("fishing-selection-hint").textContent=!availableHookBaits().length||!availableMethods().length?"This older match has no hook bait or method choices. You can undo or end it, but cannot record new catches or indications.":"Select a current hook bait and fishing method below to enable fishing buttons.";
 
-    $("carp-last").textContent =
-        sinceLast(state.carp);
-
-    $("silver-last").textContent =
-        sinceLast(state.silver);
-
-    $("carp-interval").textContent =
-        averageInterval(state.carp);
-
-    $("silver-interval").textContent =
-        averageInterval(state.silver);
 
     let remaining = state.duration;
 
@@ -1370,6 +1375,7 @@ async function startMatch() {
         }
         state.startTime = Date.now();
         state.biteTimeActions=preferences.biteTimeActions;
+        state.predictionProfile=[...(preferences.predictionProfile??DEFAULT_PREDICTION)];
         state.hookBait=availableHookBaits()[0]??null;
         state.feedBait=availableFeedBaits()[0]??null;
         state.method=availableMethods()[0]??null;
@@ -1522,13 +1528,13 @@ function exportCSV(emergency = false) {
     const rodData=rodRows(events);
     const bt=biteTimeSeries(events,state.startTime,biteTimeWindow(state));
     const common=[new Date(state.startTime).toISOString(),state.endTime!==null?new Date(state.endTime).toISOString():""];
-    const rows=[["Match_Start","Match_End","Catch_Number","Catch_Timestamp","Category","Estimated_Weight_lb","Elapsed_Seconds",...MATCH_SETUP_COLUMNS,"Record_Type",...INDICATION_CSV_COLUMNS,...BAIT_CSV_COLUMNS,...WX_EVENT_COLUMNS,...EXTRA_EVENT_COLUMNS,...BT_CSV_COLUMNS,...RESULT_CSV_COLUMNS,...LIVE_COLUMNS,...ROD_CSV_COLUMNS].join(",")];
+    const rows=[["Match_Start","Match_End","Catch_Number","Catch_Timestamp","Category","Estimated_Weight_lb","Elapsed_Seconds",...MATCH_SETUP_COLUMNS,"Record_Type",...INDICATION_CSV_COLUMNS,...BAIT_CSV_COLUMNS,...WX_EVENT_COLUMNS,...EXTRA_EVENT_COLUMNS,...BT_CSV_COLUMNS,...RESULT_CSV_COLUMNS,...LIVE_COLUMNS,"Prediction_1_Pct","Prediction_2_Pct","Prediction_3_Pct","Prediction_4_Pct","Prediction_5_Pct","Prediction_Expected_Pct","Projected_Final_Lb",...ROD_CSV_COLUMNS].join(",")];
     let catchNumber=0;
     events.forEach((event,index)=>{
         const caught=event.type==="Catch";
-        rows.push([...common,caught?++catchNumber:"",caught?new Date(event.time).toISOString():"",event.category??"",caught?event.weightOz/16:"",Math.floor((event.time-state.startTime)/1000),...matchSetupCSV(state),event.type,...indicationCSV(state,event,index+1),...baitCSV(state,event),...wxEventCSV(event),...extraEventCSV(event),...biteTimeCSV(state,bt,index),...resultCSV(state),...liveCSV(state),...rodData[index]].join(","));
+        rows.push([...common,caught?++catchNumber:"",caught?new Date(event.time).toISOString():"",event.category??"",caught?event.weightOz/16:"",Math.floor((event.time-state.startTime)/1000),...matchSetupCSV(state),event.type,...indicationCSV(state,event,index+1),...baitCSV(state,event),...wxEventCSV(event),...extraEventCSV(event),...biteTimeCSV(state,bt,index),...resultCSV(state),...liveCSV(state),...predictionCSV(state),...rodData[index]].join(","));
     });
-    if(!events.length)rows.push([...common,"","","","","",...matchSetupCSV(state),"Match_Summary",...indicationCSV(state),...baitCSV(state),...wxEventCSV(null,state),...extraEventCSV(null),...biteTimeCSV(state,bt),...resultCSV(state),...liveCSV(state),...Array(8).fill("")].join(","));
+    if(!events.length)rows.push([...common,"","","","","",...matchSetupCSV(state),"Match_Summary",...indicationCSV(state),...baitCSV(state),...wxEventCSV(null,state),...extraEventCSV(null),...biteTimeCSV(state,bt),...resultCSV(state),...liveCSV(state),...predictionCSV(state),...Array(8).fill("")].join(","));
 
     const blob = new Blob(
         [rows.join("\r\n")],
@@ -1590,7 +1596,7 @@ async function exportAllMatches() {
             "Record_Type",
             ...MATCH_SETUP_COLUMNS,
             ...INDICATION_CSV_COLUMNS,
-            ...BAIT_CSV_COLUMNS,...WX_EVENT_COLUMNS,...EXTRA_EVENT_COLUMNS,...BT_CSV_COLUMNS,...RESULT_CSV_COLUMNS,...LIVE_COLUMNS,...ROD_CSV_COLUMNS
+            ...BAIT_CSV_COLUMNS,...WX_EVENT_COLUMNS,...EXTRA_EVENT_COLUMNS,...BT_CSV_COLUMNS,...RESULT_CSV_COLUMNS,...LIVE_COLUMNS,"Prediction_1_Pct","Prediction_2_Pct","Prediction_3_Pct","Prediction_4_Pct","Prediction_5_Pct","Prediction_Expected_Pct","Projected_Final_Lb",...ROD_CSV_COLUMNS
         ].join(",")];
 
         matches.forEach(match => {
@@ -1601,11 +1607,11 @@ async function exportAllMatches() {
             const totalFish=match.carp.length+match.silver.length;
             const totalOz=[...match.carp,...match.silver].reduce((total,fish)=>total+fish.weightOz,0);
             const common=[match.matchId,new Date(match.startTime).toISOString(),new Date(match.endTime).toISOString(),Math.floor((match.endTime-match.startTime)/1000)];
-            rows.push([...common,"","","","","","",totalFish,totalOz/16,"Match_Summary",...matchSetupCSV(match),...indicationCSV(match),...baitCSV(match),...wxEventCSV(null,match),...extraEventCSV(null),...biteTimeCSV(match,bt),...resultCSV(match),...liveCSV(match),...Array(8).fill("")].join(","));
+            rows.push([...common,"","","","","","",totalFish,totalOz/16,"Match_Summary",...matchSetupCSV(match),...indicationCSV(match),...baitCSV(match),...wxEventCSV(null,match),...extraEventCSV(null),...biteTimeCSV(match,bt),...resultCSV(match),...liveCSV(match),...predictionCSV(match),...Array(8).fill("")].join(","));
             let catchNumber=0;
             events.forEach((event,index)=>{
                 const caught=event.type==="Catch";
-                rows.push([...common,caught?++catchNumber:"",caught?new Date(event.time).toISOString():"",event.category??"",caught?event.weightOz/16:"",caught?event.weightOz:"",Math.floor((event.time-match.startTime)/1000),totalFish,totalOz/16,event.type,...matchSetupCSV(match),...indicationCSV(match,event,index+1),...baitCSV(match,event),...wxEventCSV(event),...extraEventCSV(event),...biteTimeCSV(match,bt,index),...resultCSV(match),...liveCSV(match),...rodData[index]].join(","));
+                rows.push([...common,caught?++catchNumber:"",caught?new Date(event.time).toISOString():"",event.category??"",caught?event.weightOz/16:"",caught?event.weightOz:"",Math.floor((event.time-match.startTime)/1000),totalFish,totalOz/16,event.type,...matchSetupCSV(match),...indicationCSV(match,event,index+1),...baitCSV(match,event),...wxEventCSV(event),...extraEventCSV(event),...biteTimeCSV(match,bt,index),...resultCSV(match),...liveCSV(match),...predictionCSV(match),...rodData[index]].join(","));
             });
         });
 
@@ -1908,7 +1914,7 @@ function validBackupState(m) {
     if (!["carpAverage","silverAverage"].every(k=>Number.isFinite(m[k]) && m[k]>0)) return false;
     if (!["carpNextWeight","silverNextWeight"].every(k=>m[k]===null || Number.isFinite(m[k]) && m[k]>0)) return false;
     if (m.matchSetup !== undefined && !validPreparedMatch(m.matchSetup)) return false;
-    if(!wxValid(m.weather)||!validResults(m)||(m.biteTimeActions!==undefined&&!validBiteTimeActions(m.biteTimeActions)))return false;
+    if((m.predictionProfile!==undefined&&!validPrediction(m.predictionProfile))||!wxValid(m.weather)||!validResults(m)||(m.biteTimeActions!==undefined&&!validBiteTimeActions(m.biteTimeActions)))return false;
     return validIndications(m) && validBaitState(m) && validMethodState(m) && validRecastState(m) && validActionState(m) && validNetTactics(m) && ["carp","silver"].every(k=>Array.isArray(m[k]) && (m.startTime!==null || m[k].length===0) &&
         m[k].every(f=>f && validTime(f.time) && Number.isSafeInteger(f.weightOz) && f.weightOz>0));
 }
@@ -2053,7 +2059,7 @@ async function createFullBackup(settingsOnly=false) {
         if(!fishingDB)await openFishingDB();
         const stores=settingsOnly?{matches:[],settings:[],exportQueue:[]}:await readBackupStores();
         if(!settingsOnly&&state.endTime!==null){const snapshot=archiveState(state),i=stores.matches.findIndex(m=>m.matchId===snapshot.matchId);if(i>=0&&resultsPending(stores.matches[i])&&snapshot.results?.status==="confirmed"){const {results:oldResults,...oldData}=stores.matches[i],{results:newResults,...newData}=snapshot;if(sameArchive(oldData,newData))stores.matches[i]=snapshot;}}
-        const backup=validateBackup({format:"ProMatchClickerBackup",version:1,appVersion:"0.2.5 DEV R31",backupType:settingsOnly?"settings":"full",devicePreferences:{tickEnabled,autoReturnSeconds},generatedAt:Date.now(),
+        const backup=validateBackup({format:"ProMatchClickerBackup",version:1,appVersion:"0.2.5 DEV R32",backupType:settingsOnly?"settings":"full",devicePreferences:{tickEnabled,autoReturnSeconds},generatedAt:Date.now(),
             currentState:settingsOnly?newMatch():state,draft:settingsOnly?null:preparedMatch,savedLocations,savedMethods,preferences:settingsOnly?{...preferences,rodSetup:emptyRodSetup()}:preferences,...stores});
         const content=JSON.stringify(backup);
         const raw=new Blob([content],{type:"application/json"});
