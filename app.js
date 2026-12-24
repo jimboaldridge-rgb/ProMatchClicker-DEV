@@ -911,12 +911,13 @@ function indicationCSV(match,event=null,index=null) {
 }
 async function abortEmptyMatch() {
     if(!matchActive()||storageBusy||loadFailed||startupRecoveryPending||hasActivity())return false;
-    const previous=state,previousDraft=preparedMatch;
+    const previous=state,previousDraft=preparedMatch,previousPreferences=preferences;
     const draft=validPreparedMatch(previous.matchSetup??null)?{...previous.matchSetup}:null;
     state={...newMatch(),duration:draft?.duration??previous.duration,carpAverage:previous.carpAverage,silverAverage:previous.silverAverage};
     preparedMatch=draft;
+    preferences={...preferences,rodSetup:emptyRodSetup()};
     if(!saveState(false)) {
-        state=previous;preparedMatch=previousDraft;
+        state=previous;preparedMatch=previousDraft;preferences=previousPreferences;
         updateDisplay();
         alert("Abort not saved. The match is still active. Keep the app open and retry.");
         return false;
@@ -1413,9 +1414,10 @@ async function endMatch() {
 async function finishMatch() {
     if (!matchActive() || storageBusy || loadFailed || startupRecoveryPending) return;
     setStorageBusy(true);
-    const previous=state;
+    const previous=state,previousPreferences=preferences;
     state={...state,biteTimeActions:biteTimeWindow(state),endTime:Date.now(),results:{status:"pending"}};
-    if(!saveState()){state=previous;setStorageBusy(false);return;}
+    preferences={...preferences,rodSetup:emptyRodSetup()};
+    if(!saveState()){state=previous;preferences=previousPreferences;setStorageBusy(false);return;}
     archivePending = true;
     releaseWakeLock();
     try {
