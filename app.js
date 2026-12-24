@@ -1238,6 +1238,7 @@ const silverWeight = totalWeight(state.silver);
     $("edit-setup").disabled = storageBusy || loadFailed || startupRecoveryPending;
     $("settings-button").disabled = storageBusy;
     if ($("create-backup")) $("create-backup").disabled = storageBusy || loadFailed || startupRecoveryPending;
+    if ($("create-settings-backup")) $("create-settings-backup").disabled = storageBusy || loadFailed || startupRecoveryPending;
     if ($("clear-test-history")) $("clear-test-history").disabled=storageBusy||matchActive()||pending||loadFailed||startupRecoveryPending||localSaveFailed;
     if ($("restore-backup")) $("restore-backup").disabled = storageBusy || matchActive() || pending || loadFailed || startupRecoveryPending || localSaveFailed;
 $("export-match").disabled =
@@ -1859,7 +1860,9 @@ function showResumeMatch() {
 }
 
 const BACKUP_STORES = ["matches","settings","exportQueue"];
-const BACKUP_LIMIT = 25 * 1024 * 1024;
+const BACKUP_LIMIT = 256 * 1024 * 1024;
+async function boundedBackupBlob(stream){const reader=stream.getReader(),chunks=[];let size=0;try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>BACKUP_LIMIT)throw Error("Backup exceeds 256 MiB safety limit");chunks.push(value);}return new Blob(chunks);}catch(e){await reader.cancel().catch(()=>{});throw e;}finally{reader.releaseLock();}}
+async function decodeBackup(file){if(file.size>BACKUP_LIMIT)throw Error("Backup exceeds 256 MiB safety limit");const magic=new Uint8Array(await file.slice(0,2).arrayBuffer());if(magic[0]===31&&magic[1]===139){if(typeof DecompressionStream==="undefined")throw Error("Compressed backup requires a newer browser");return JSON.parse(await (await boundedBackupBlob(file.stream().pipeThrough(new DecompressionStream("gzip")))).text());}return JSON.parse(await file.text());}
 
 function jsonData(value, depth=0) {
     if (depth > 50) return false;
@@ -2023,23 +2026,25 @@ async function clearTestHistory(){
     }finally{setStorageBusy(false);}
 }
 
-async function createFullBackup() {
+async function createFullBackup(settingsOnly=false) {
     if(storageBusy || loadFailed || startupRecoveryPending)return;
     setStorageBusy(true);
     try {
         if(!fishingDB)await openFishingDB();
-        const stores=await readBackupStores();
-        if(state.endTime!==null){const snapshot=archiveState(state),i=stores.matches.findIndex(m=>m.matchId===snapshot.matchId);if(i>=0&&resultsPending(stores.matches[i])&&snapshot.results?.status==="confirmed"){const {results:oldResults,...oldData}=stores.matches[i],{results:newResults,...newData}=snapshot;if(sameArchive(oldData,newData))stores.matches[i]=snapshot;}}
-        const backup=validateBackup({format:"ProMatchClickerBackup",version:1,appVersion:"0.2.5 DEV R28",devicePreferences:{tickEnabled,autoReturnSeconds},generatedAt:Date.now(),
-            currentState:state,draft:preparedMatch,savedLocations,savedMethods,preferences,...stores});
-        const content=JSON.stringify(backup,null,2);
-        const blob=new Blob([content],{type:"application/json"});
-        if(blob.size>BACKUP_LIMIT)throw Error("Backup exceeds 25 MB limit");
+        const stores=settingsOnly?{matches:[],settings:[],exportQueue:[]}:await readBackupStores();
+        if(!settingsOnly&&state.endTime!==null){const snapshot=archiveState(state),i=stores.matches.findIndex(m=>m.matchId===snapshot.matchId);if(i>=0&&resultsPending(stores.matches[i])&&snapshot.results?.status==="confirmed"){const {results:oldResults,...oldData}=stores.matches[i],{results:newResults,...newData}=snapshot;if(sameArchive(oldData,newData))stores.matches[i]=snapshot;}}
+        const backup=validateBackup({format:"ProMatchClickerBackup",version:1,appVersion:"0.2.5 DEV R29",backupType:settingsOnly?"settings":"full",devicePreferences:{tickEnabled,autoReturnSeconds},generatedAt:Date.now(),
+            currentState:settingsOnly?newMatch():state,draft:settingsOnly?null:preparedMatch,savedLocations,savedMethods,preferences:settingsOnly?{...preferences,rodSetup:emptyRodSetup()}:preferences,...stores});
+        const content=JSON.stringify(backup);
+        const raw=new Blob([content],{type:"application/json"});
+        if(raw.size>BACKUP_LIMIT)throw Error("Backup exceeds 256 MiB safety limit");
+        const compressed=typeof CompressionStream!=="undefined";
+        const blob=compressed?await boundedBackupBlob(raw.stream().pipeThrough(new CompressionStream("gzip"))):raw;
         const url=URL.createObjectURL(blob),link=document.createElement("a");
-        link.href=url;link.download="ProMatchClicker_DEV_Backup_"+new Date(backup.generatedAt).toISOString().replace(/[:.]/g,"-")+".json";
+        link.href=url;link.download="ProMatchClicker_DEV_"+(settingsOnly?"Settings_":"Backup_")+new Date(backup.generatedAt).toISOString().replace(/[:.]/g,"-")+(compressed?".json.gz":".json");
         document.body.appendChild(link);link.click();link.remove();
-        setTimeout(()=>URL.revokeObjectURL(url),1000);
-        $("backup-status").textContent="Backup generated "+new Date(backup.generatedAt).toLocaleString()+". Check that the JSON file was saved to Files or Downloads.";
+        setTimeout(()=>URL.revokeObjectURL(url),60000);
+        $("backup-status").textContent=(settingsOnly?"Settings":"Full")+" backup: "+(blob.size/1048576).toFixed(2)+" MiB, "+stores.matches.length+" archived matches. Generated "+new Date(backup.generatedAt).toLocaleString()+". Check that the JSON file was saved to Files or Downloads.";
     } catch(error) {alert("Full backup not created: "+error.message);}
     finally {setStorageBusy(false);}
 }
@@ -2047,8 +2052,7 @@ async function restoreFullBackup(file) {
     if(!file || storageBusy || matchActive() || resultsPending() || loadFailed || startupRecoveryPending || localSaveFailed)return;
     setStorageBusy(true);
     try {
-        if(file.size>BACKUP_LIMIT)throw Error("Backup exceeds 25 MB limit");
-        const backup=validateBackup(JSON.parse(await file.text()));
+        const backup=validateBackup(await decodeBackup(file));
         if(!confirm("Import this backup? Existing history will not be overwritten. Conflicting records stop the import. App settings from the backup will replace current preferences if present."))return;
         if(!fishingDB)await openFishingDB();
         const plan=await mergeBackupStores(backup,state,preparedMatch);
@@ -2187,7 +2191,8 @@ $("cancel-setup").addEventListener("click",()=>$("setup-dialog").close());
 $("edit-setup").addEventListener("click",openSetup);
 $("settings-button").addEventListener("click",()=>{renderMethodLibrary();renderPreferences();$("new-method-settings").value="";$("settings-dialog").showModal();});
 $("close-settings").addEventListener("click",()=>$("settings-dialog").close());
-$("create-backup")?.addEventListener("click",createFullBackup);
+$("create-backup")?.addEventListener("click",()=>createFullBackup(false));
+$("create-settings-backup")?.addEventListener("click",()=>createFullBackup(true));
 $("clear-test-history").addEventListener("click",clearTestHistory);
 $("restore-backup")?.addEventListener("change",event=>{
     const file=event.target.files[0];event.target.value="";restoreFullBackup(file);
