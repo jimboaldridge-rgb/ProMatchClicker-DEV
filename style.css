@@ -712,3 +712,4 @@ body.hide-button-recast #recast-section{display:none!important}
 body.hide-button-weather #weather-panel{display:none!important}
 body.hide-button-undo #undo-last-action{display:none!important}
 body.hide-button-exports #export-match,body.hide-button-exports #export-all-matches,body.hide-button-exports #export-weather,body.hide-button-exports #export-all-weather{display:none!important}
+#setup-rod-button{width:100%;min-height:44px;margin:8px 0}#rod-dialog-title:focus{outline:none}
