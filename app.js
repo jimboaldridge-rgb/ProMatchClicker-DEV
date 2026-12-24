@@ -1910,6 +1910,7 @@ function validateBackup(b) {
                 throw Error("Invalid archived match");
         }
     }
+    if(b.devicePreferences!==undefined && (!b.devicePreferences || typeof b.devicePreferences.tickEnabled!=="boolean" || !AUTO_RETURN_OPTIONS.includes(b.devicePreferences.autoReturnSeconds)))throw Error("Invalid device preferences");
     return b;
 }
 function sameArchive(a,b) {
@@ -2029,7 +2030,7 @@ async function createFullBackup() {
         if(!fishingDB)await openFishingDB();
         const stores=await readBackupStores();
         if(state.endTime!==null){const snapshot=archiveState(state),i=stores.matches.findIndex(m=>m.matchId===snapshot.matchId);if(i>=0&&resultsPending(stores.matches[i])&&snapshot.results?.status==="confirmed"){const {results:oldResults,...oldData}=stores.matches[i],{results:newResults,...newData}=snapshot;if(sameArchive(oldData,newData))stores.matches[i]=snapshot;}}
-        const backup=validateBackup({format:"ProMatchClickerBackup",version:1,generatedAt:Date.now(),
+        const backup=validateBackup({format:"ProMatchClickerBackup",version:1,appVersion:"0.2.5 DEV R28",devicePreferences:{tickEnabled,autoReturnSeconds},generatedAt:Date.now(),
             currentState:state,draft:preparedMatch,savedLocations,savedMethods,preferences,...stores});
         const content=JSON.stringify(backup,null,2);
         const blob=new Blob([content],{type:"application/json"});
@@ -2048,7 +2049,7 @@ async function restoreFullBackup(file) {
     try {
         if(file.size>BACKUP_LIMIT)throw Error("Backup exceeds 25 MB limit");
         const backup=validateBackup(JSON.parse(await file.text()));
-        if(!confirm("Import this backup? Existing history will not be overwritten. Conflicting records stop the import. Fish defaults and prediction settings from the backup will replace current preferences if present."))return;
+        if(!confirm("Import this backup? Existing history will not be overwritten. Conflicting records stop the import. App settings from the backup will replace current preferences if present."))return;
         if(!fishingDB)await openFishingDB();
         const plan=await mergeBackupStores(backup,state,preparedMatch);
         const previous=state,previousDraft=preparedMatch,previousLocations=savedLocations,previousMethods=savedMethods,previousPreferences=preferences;
@@ -2059,7 +2060,7 @@ async function restoreFullBackup(file) {
             throw Error("History import committed, but local match/draft could not be saved. Existing local state retained. Keep the backup and retry after storage recovers.");
         }
         archivePending=false;
-        
+        if(backup.devicePreferences){try{localStorage.setItem(STORAGE_KEY+"_TimerTick",backup.devicePreferences.tickEnabled?"on":"off");localStorage.setItem(STORAGE_KEY+"_AutoReturn",String(backup.devicePreferences.autoReturnSeconds));tickEnabled=backup.devicePreferences.tickEnabled;autoReturnSeconds=backup.devicePreferences.autoReturnSeconds;$("timer-tick-enabled").checked=tickEnabled;$("auto-return-seconds").value=String(autoReturnSeconds);}catch(error){alert("Match data restored, but device preferences could not be saved.");}}
         renderPreferences();wxRender();
         await updateDatabaseStatus();
         $("backup-status").textContent="Restore complete. "+plan.additions.matches.length+" history records added; existing records retained.";
@@ -2239,7 +2240,8 @@ window.addEventListener("focus", () => {
     }
 });
 if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("./sw.js")
+    navigator.serviceWorker.register("./sw.js",{updateViaCache:"none"})
+        .then(reg=>{const status=$("app-update-status");const check=()=>{if(status)status.textContent="Checking for updates…";reg.update().then(()=>{if(status)status.textContent=reg.installing||reg.waiting?"Update downloading; reopen when ready.":"Update check complete. Reopen the app if a new version is available.";}).catch(()=>{if(status)status.textContent="Update check unavailable. Offline data retained.";});};$("check-app-update").addEventListener("click",check);reg.addEventListener("updatefound",()=>{const worker=reg.installing;if(worker)worker.addEventListener("statechange",()=>{if(status&&worker.state==="activated")status.textContent="Update ready. Close and reopen the app.";});});})
         .catch(error => {
             console.log("Offline setup pending.", error);
         });
