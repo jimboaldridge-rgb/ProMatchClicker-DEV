@@ -1,4 +1,4 @@
-const CACHE_NAME = "PMCDEV-v0.2.5-r24";
+const CACHE_NAME = "PMCDEV-v0.2.5-r25";
 
 const APP_FILES = [
     "./",
