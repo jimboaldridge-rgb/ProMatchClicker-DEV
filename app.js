@@ -19,7 +19,7 @@ function rodDistance(leader,turns,cm){return Math.round((leader-turns*cm/100)*10
 function rodKind(method){const m=String(method??"").trim().toLowerCase();return m.includes("pole")?"pole":m.includes("waggler")||m.includes("float")?"float":m.includes("feeder")||m==="bomb"?"feeder":null;}
 function validRodSetup(p){return !!p&&typeof p==="object"&&["float","feeder","pole"].every(k=>{const v=p[k];if(v===null)return true;if(!v||typeof v!=="object")return false;if(k==="pole")return Number.isInteger(v.section)&&v.section>=1&&v.section<=16&&[.25,.5,.75,1].includes(v.fraction);return validPersonalReels([{name:v.name,cm:v.cm}])&&Number.isFinite(v.leader)&&v.leader>0&&Number.isFinite(v.turns)&&v.turns>=0&&v.leader-v.turns*v.cm/100>=-1e-9;});}
 function emptyRodSetup(){return {float:null,feeder:null,pole:null};}
-function validButtonVisibility(v){return !!v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).every(k=>["rod","lost","missed","recast","weather","undo","exports"].includes(k)&&typeof v[k]==="boolean");}
+function validButtonVisibility(v){return !!v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).every(k=>["rod","lost","missed","recast","weather","undo","exports","stats"].includes(k)&&typeof v[k]==="boolean");}
 const ROD_CSV_COLUMNS=["Setup_Type","Reel_Name","Reel_Retrieval_cm","Leader_Length_m","Handle_Turns_Back","Fishing_Distance_m","Pole_Section","Pole_Section_Fraction"];
 function rodCSV(event,setup){const k=rodKind(event?.method),v=setup?.[k];if(!v)return Array(8).fill("");return k==="pole"?[k,"","","","","",v.section,v.fraction]:[k,csvText(v.name),v.cm,v.leader,v.turns,rodDistance(v.leader,v.turns,v.cm),"",""];}
 function rodRows(events){let setup=null;return events.map(e=>{if(e.rodSetup!==undefined)setup=e.rodSetup;return rodCSV(e,setup);});}
@@ -79,8 +79,8 @@ function bindPersonalReels(){
     $("reel-cancel").addEventListener("click",()=>{resetPersonalReelForm();$("reel-status").textContent="";});
     $("settings-dialog").addEventListener("close",()=>{resetPersonalReelForm();$("reel-status").textContent="";});
 }
-function applyButtonVisibility(){for(const k of ["rod","lost","missed","recast","weather","undo","exports"])document.body.classList.toggle("hide-button-"+k,preferences.buttonVisibility?.[k]===false);}
-function renderButtonVisibility(){for(const k of ["rod","lost","missed","recast","weather","undo","exports"]){$("visible-"+k).checked=preferences.buttonVisibility?.[k]!==false;$("visible-"+k).disabled=storageBusy||loadFailed||startupRecoveryPending;}applyButtonVisibility();}
+function applyButtonVisibility(){for(const k of ["rod","lost","missed","recast","weather","undo","exports","stats"])document.body.classList.toggle("hide-button-"+k,preferences.buttonVisibility?.[k]===false);}
+function renderButtonVisibility(){for(const k of ["rod","lost","missed","recast","weather","undo","exports","stats"]){$("visible-"+k).checked=preferences.buttonVisibility?.[k]!==false;$("visible-"+k).disabled=storageBusy||loadFailed||startupRecoveryPending;}applyButtonVisibility();}
 function openRodSetup(){
  if(storageBusy||loadFailed||startupRecoveryPending||resultsPending())return;
  const p=preferences.rodSetup??emptyRodSetup();
@@ -101,7 +101,7 @@ function saveRodSetup(){
 function bindRodSetup(){
  $("rod-setup-button").addEventListener("click",openRodSetup);$("setup-rod-button").addEventListener("click",openRodSetup);$("rod-save").addEventListener("click",saveRodSetup);$("rod-cancel").addEventListener("click",()=>$("rod-dialog").close());
  for(const k of ["float","feeder"])for(const field of ["reel","leader","turns"])$("rod-"+k+"-"+field).addEventListener("input",previewRodSetup);
- for(const k of ["rod","lost","missed","recast","weather","undo","exports"])$("visible-"+k).addEventListener("change",()=>{if(!applyPreferences({...preferences,buttonVisibility:{...preferences.buttonVisibility,[k]:$("visible-"+k).checked}},"buttonVisibility"))renderButtonVisibility();});
+ for(const k of ["rod","lost","missed","recast","weather","undo","exports","stats"])$("visible-"+k).addEventListener("change",()=>{if(!applyPreferences({...preferences,buttonVisibility:{...preferences.buttonVisibility,[k]:$("visible-"+k).checked}},"buttonVisibility"))renderButtonVisibility();});
 }
 function renderPreferences(){
     renderButtonVisibility();
@@ -1148,7 +1148,24 @@ function updateTimer() {
     }
 }
 
+function liveStats(m,now,window){
+ const start=m.startTime;if(start==null)return null;
+ const end=Math.max(start,m.endTime??now),elapsed=end-start,H=3600000,half=H/2;
+ const fish=[...m.carp,...m.silver].filter(f=>f.time>=start&&f.time<=end).sort((a,b)=>a.time-b.time);
+ const intervals=fish.slice(1).map((f,i)=>(f.time-fish[i].time)/1000).slice(-window);
+ const sum=arr=>arr.reduce((n,f)=>n+f.weightOz,0)/16;
+ const indications=fish.length+(m.lostFish??[]).length+(m.missedBites??[]).length;
+ let momentum=null,trend="Insufficient data";
+ if(elapsed>=H){const recent=sum(fish.filter(f=>f.time>end-half)),previous=sum(fish.filter(f=>f.time>end-H&&f.time<=end-half));if(previous===0)trend=recent>0?"Recovery":"No activity";else{momentum=(recent/previous-1)*100;trend=momentum>=20?"Improving":momentum>=5?"Slight improvement":momentum<=-20?"Rapid decline":momentum<=-5?"Declining":"Stable";}}
+ const hours=Array.from({length:Math.floor(elapsed/H)},(_,i)=>{const from=start+i*H,to=from+H;return {from,to,weight:sum(fish.filter(f=>f.time>=from&&f.time<to))};});
+ const best=hours.reduce((b,x)=>!b||x.weight>b.weight?x:b,null),worst=hours.reduce((b,x)=>!b||x.weight<b.weight?x:b,null);
+ return {since:fish.length?(end-fish[fish.length-1].time)/1000:null,average:intervals.length?intervals.reduce((x,y)=>x+y,0)/intervals.length:null,weight:elapsed?sum(fish)*H/elapsed:null,carp:elapsed?m.carp.length*H/elapsed:null,silver:elapsed?m.silver.length*H/elapsed:null,conversion:indications?100*fish.length/indications:null,momentum,trend,best,worst};
+}
+const LIVE_COLUMNS=["Seconds_Since_Last_Catch","Rolling_Catch_Interval_Seconds","Estimated_Lb_Per_Hour","Carp_Per_Hour","Silver_Per_Hour","Bite_Conversion_Pct","Catch_Momentum_Pct","Catch_Momentum_Status","Best_Hour_Start","Best_Hour_Lb","Worst_Hour_Start","Worst_Hour_Lb"];
+function liveCSV(m){const x=liveStats(m,m.endTime??Date.now(),biteTimeWindow(m));return x?[x.since,x.average,x.weight,x.carp,x.silver,x.conversion,x.momentum,x.trend,x.best?new Date(x.best.from).toISOString():"",x.best?.weight,x.worst?new Date(x.worst.from).toISOString():"",x.worst?.weight].map(v=>typeof v==="number"?Number(v.toFixed(2)):v??""):Array(LIVE_COLUMNS.length).fill("");}
+function renderLiveStats(){const x=liveStats(state,Date.now(),biteTimeWindow(state)),num=(v,s="")=>v==null?"—":v.toFixed(1)+s,clock=v=>v==null?"—":Math.floor(v/60)+":"+String(Math.floor(v%60)).padStart(2,"0"),hour=v=>v?formatWeight(v.weight)+" · "+new Date(v.from).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"})+"–"+new Date(v.to).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"}):"—";const values=x?[clock(x.since),clock(x.average),num(x.weight," lb"),num(x.carp),num(x.silver),x.trend+(x.momentum==null?"":" "+num(x.momentum,"%")),num(x.conversion,"%"),hour(x.best),hour(x.worst)]:Array(9).fill("—");values.forEach((v,i)=>$("live-stat-"+i).textContent=v);$("live-stat-5").style.color=x?.momentum>=20?"#4ade80":x?.momentum>=5?"#a3e635":x?.momentum<=-20?"#f87171":x?.momentum<=-5?"#fb923c":x?.momentum!=null?"#facc15":"";$("live-window").textContent="Last "+biteTimeWindow(state)+" catch intervals; landed fish only. Best/worst: completed match hours.";}
 function updateDisplay() {
+    renderLiveStats();
     applyButtonVisibility();
     wxRender();
     $("export-weather").disabled=matchActive()||resultsPending()||storageBusy||state.endTime===null;$("export-all-weather").disabled=matchActive()||resultsPending()||storageBusy;
@@ -1505,13 +1522,13 @@ function exportCSV(emergency = false) {
     const rodData=rodRows(events);
     const bt=biteTimeSeries(events,state.startTime,biteTimeWindow(state));
     const common=[new Date(state.startTime).toISOString(),state.endTime!==null?new Date(state.endTime).toISOString():""];
-    const rows=[["Match_Start","Match_End","Catch_Number","Catch_Timestamp","Category","Estimated_Weight_lb","Elapsed_Seconds",...MATCH_SETUP_COLUMNS,"Record_Type",...INDICATION_CSV_COLUMNS,...BAIT_CSV_COLUMNS,...WX_EVENT_COLUMNS,...EXTRA_EVENT_COLUMNS,...BT_CSV_COLUMNS,...RESULT_CSV_COLUMNS,...ROD_CSV_COLUMNS].join(",")];
+    const rows=[["Match_Start","Match_End","Catch_Number","Catch_Timestamp","Category","Estimated_Weight_lb","Elapsed_Seconds",...MATCH_SETUP_COLUMNS,"Record_Type",...INDICATION_CSV_COLUMNS,...BAIT_CSV_COLUMNS,...WX_EVENT_COLUMNS,...EXTRA_EVENT_COLUMNS,...BT_CSV_COLUMNS,...RESULT_CSV_COLUMNS,...LIVE_COLUMNS,...ROD_CSV_COLUMNS].join(",")];
     let catchNumber=0;
     events.forEach((event,index)=>{
         const caught=event.type==="Catch";
-        rows.push([...common,caught?++catchNumber:"",caught?new Date(event.time).toISOString():"",event.category??"",caught?event.weightOz/16:"",Math.floor((event.time-state.startTime)/1000),...matchSetupCSV(state),event.type,...indicationCSV(state,event,index+1),...baitCSV(state,event),...wxEventCSV(event),...extraEventCSV(event),...biteTimeCSV(state,bt,index),...resultCSV(state),...rodData[index]].join(","));
+        rows.push([...common,caught?++catchNumber:"",caught?new Date(event.time).toISOString():"",event.category??"",caught?event.weightOz/16:"",Math.floor((event.time-state.startTime)/1000),...matchSetupCSV(state),event.type,...indicationCSV(state,event,index+1),...baitCSV(state,event),...wxEventCSV(event),...extraEventCSV(event),...biteTimeCSV(state,bt,index),...resultCSV(state),...liveCSV(state),...rodData[index]].join(","));
     });
-    if(!events.length)rows.push([...common,"","","","","",...matchSetupCSV(state),"Match_Summary",...indicationCSV(state),...baitCSV(state),...wxEventCSV(null,state),...extraEventCSV(null),...biteTimeCSV(state,bt),...resultCSV(state),...Array(8).fill("")].join(","));
+    if(!events.length)rows.push([...common,"","","","","",...matchSetupCSV(state),"Match_Summary",...indicationCSV(state),...baitCSV(state),...wxEventCSV(null,state),...extraEventCSV(null),...biteTimeCSV(state,bt),...resultCSV(state),...liveCSV(state),...Array(8).fill("")].join(","));
 
     const blob = new Blob(
         [rows.join("\r\n")],
@@ -1573,7 +1590,7 @@ async function exportAllMatches() {
             "Record_Type",
             ...MATCH_SETUP_COLUMNS,
             ...INDICATION_CSV_COLUMNS,
-            ...BAIT_CSV_COLUMNS,...WX_EVENT_COLUMNS,...EXTRA_EVENT_COLUMNS,...BT_CSV_COLUMNS,...RESULT_CSV_COLUMNS,...ROD_CSV_COLUMNS
+            ...BAIT_CSV_COLUMNS,...WX_EVENT_COLUMNS,...EXTRA_EVENT_COLUMNS,...BT_CSV_COLUMNS,...RESULT_CSV_COLUMNS,...LIVE_COLUMNS,...ROD_CSV_COLUMNS
         ].join(",")];
 
         matches.forEach(match => {
@@ -1584,11 +1601,11 @@ async function exportAllMatches() {
             const totalFish=match.carp.length+match.silver.length;
             const totalOz=[...match.carp,...match.silver].reduce((total,fish)=>total+fish.weightOz,0);
             const common=[match.matchId,new Date(match.startTime).toISOString(),new Date(match.endTime).toISOString(),Math.floor((match.endTime-match.startTime)/1000)];
-            rows.push([...common,"","","","","","",totalFish,totalOz/16,"Match_Summary",...matchSetupCSV(match),...indicationCSV(match),...baitCSV(match),...wxEventCSV(null,match),...extraEventCSV(null),...biteTimeCSV(match,bt),...resultCSV(match),...Array(8).fill("")].join(","));
+            rows.push([...common,"","","","","","",totalFish,totalOz/16,"Match_Summary",...matchSetupCSV(match),...indicationCSV(match),...baitCSV(match),...wxEventCSV(null,match),...extraEventCSV(null),...biteTimeCSV(match,bt),...resultCSV(match),...liveCSV(match),...Array(8).fill("")].join(","));
             let catchNumber=0;
             events.forEach((event,index)=>{
                 const caught=event.type==="Catch";
-                rows.push([...common,caught?++catchNumber:"",caught?new Date(event.time).toISOString():"",event.category??"",caught?event.weightOz/16:"",caught?event.weightOz:"",Math.floor((event.time-match.startTime)/1000),totalFish,totalOz/16,event.type,...matchSetupCSV(match),...indicationCSV(match,event,index+1),...baitCSV(match,event),...wxEventCSV(event),...extraEventCSV(event),...biteTimeCSV(match,bt,index),...resultCSV(match),...rodData[index]].join(","));
+                rows.push([...common,caught?++catchNumber:"",caught?new Date(event.time).toISOString():"",event.category??"",caught?event.weightOz/16:"",caught?event.weightOz:"",Math.floor((event.time-match.startTime)/1000),totalFish,totalOz/16,event.type,...matchSetupCSV(match),...indicationCSV(match,event,index+1),...baitCSV(match,event),...wxEventCSV(event),...extraEventCSV(event),...biteTimeCSV(match,bt,index),...resultCSV(match),...liveCSV(match),...rodData[index]].join(","));
             });
         });
 
@@ -2036,7 +2053,7 @@ async function createFullBackup(settingsOnly=false) {
         if(!fishingDB)await openFishingDB();
         const stores=settingsOnly?{matches:[],settings:[],exportQueue:[]}:await readBackupStores();
         if(!settingsOnly&&state.endTime!==null){const snapshot=archiveState(state),i=stores.matches.findIndex(m=>m.matchId===snapshot.matchId);if(i>=0&&resultsPending(stores.matches[i])&&snapshot.results?.status==="confirmed"){const {results:oldResults,...oldData}=stores.matches[i],{results:newResults,...newData}=snapshot;if(sameArchive(oldData,newData))stores.matches[i]=snapshot;}}
-        const backup=validateBackup({format:"ProMatchClickerBackup",version:1,appVersion:"0.2.5 DEV R30",backupType:settingsOnly?"settings":"full",devicePreferences:{tickEnabled,autoReturnSeconds},generatedAt:Date.now(),
+        const backup=validateBackup({format:"ProMatchClickerBackup",version:1,appVersion:"0.2.5 DEV R31",backupType:settingsOnly?"settings":"full",devicePreferences:{tickEnabled,autoReturnSeconds},generatedAt:Date.now(),
             currentState:settingsOnly?newMatch():state,draft:settingsOnly?null:preparedMatch,savedLocations,savedMethods,preferences:settingsOnly?{...preferences,rodSetup:emptyRodSetup()}:preferences,...stores});
         const content=JSON.stringify(backup);
         const raw=new Blob([content],{type:"application/json"});
@@ -2209,7 +2226,6 @@ function reportFacts(){const p=state.matchSetup??{},own=readResultWeight($("resu
 async function copyReportText(value){try{await navigator.clipboard.writeText(value);$("report-status").textContent="Copied. Ready to paste.";}catch(e){$("report-status").textContent="Clipboard unavailable. Select and copy the text manually.";}}
 $("report-build").addEventListener("click",()=>{try{if($("report-draft").value&&!confirm("Replace the current report draft? Original notes are retained."))return;$("report-draft").value=(reportFacts()+"\n\n"+$("report-notes").value).slice(0,20000);$("report-status").textContent="Offline factual draft created. Edit before posting.";}catch(e){$("report-status").textContent=e.message;}});
 $("report-copy").addEventListener("click",()=>copyReportText($("report-draft").value||$("report-notes").value));
-$("report-ai-copy").addEventListener("click",()=>{try{copyReportText("Rewrite these match notes in British English as a natural Facebook fishing post. Preserve all facts, do not invent results or tactics.\n\n"+reportFacts()+"\n\n"+$("report-notes").value);}catch(e){$("report-status").textContent=e.message;}});
 $("result-later").addEventListener("click",()=>{if(($("report-notes").value||$("report-draft").value)&&!confirm("Unconfirmed report edits are not saved. Close anyway?"))return;$("match-results-dialog").close();});
 $("export-match").addEventListener("click", exportCSV);
 $("export-all-matches").addEventListener("click", exportAllMatches);
