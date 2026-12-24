@@ -85,7 +85,7 @@ function openRodSetup(){
  if(storageBusy||loadFailed||startupRecoveryPending||resultsPending())return;
  const p=preferences.rodSetup??emptyRodSetup();
  for(const k of ["float","feeder"]){const select=$("rod-"+k+"-reel");select.replaceChildren(new Option("Not set",""));const reels=preferences.personalReels??[];reels.forEach((r,i)=>select.add(new Option(r.name,String(i))));const v=p[k];if(v){const i=reels.findIndex(r=>r.name===v.name&&r.cm===v.cm);if(i>=0)select.value=String(i);else{select.add(new Option(v.name+" (saved calibration)","saved"));select.value="saved";}}$("rod-"+k+"-leader").value=v?.leader??"";$("rod-"+k+"-turns").value=v?.turns??"";}
- $("rod-pole-section").value=p.pole?.section??"";$("rod-pole-fraction").value=p.pole?.fraction??1;$("rod-error").textContent="";previewRodSetup();$("rod-dialog").showModal();
+ $("rod-pole-section").value=p.pole?.section??"";$("rod-pole-fraction").value=p.pole?.fraction??1;$("rod-error").textContent="";previewRodSetup();$("rod-dialog").showModal();$("rod-dialog-title").focus({preventScroll:true});$("rod-dialog").scrollTop=0;
 }
 function readRod(k){const choice=$("rod-"+k+"-reel").value;if(choice==="")return null;const reel=choice==="saved"?preferences.rodSetup?.[k]:(preferences.personalReels??[])[Number(choice)];const l=$("rod-"+k+"-leader").value,t=$("rod-"+k+"-turns").value;if(!reel||l.trim()===""||t.trim()==="")return false;const v={name:reel.name,cm:reel.cm,leader:Number(l),turns:Number(t)};return validRodSetup({...emptyRodSetup(),[k]:v})?v:false;}
 function previewRodSetup(){for(const k of ["float","feeder"]){const v=readRod(k);$("rod-"+k+"-distance").textContent=v===null?"Not set":v===false?"Enter valid length and turns":rodDistance(v.leader,v.turns,v.cm).toFixed(2)+" m ("+v.cm.toFixed(1)+" cm/turn)";}}
@@ -99,7 +99,7 @@ function saveRodSetup(){
  $("rod-dialog").close();updateDisplay();
 }
 function bindRodSetup(){
- $("rod-setup-button").addEventListener("click",openRodSetup);$("rod-save").addEventListener("click",saveRodSetup);$("rod-cancel").addEventListener("click",()=>$("rod-dialog").close());
+ $("rod-setup-button").addEventListener("click",openRodSetup);$("setup-rod-button").addEventListener("click",openRodSetup);$("rod-save").addEventListener("click",saveRodSetup);$("rod-cancel").addEventListener("click",()=>$("rod-dialog").close());
  for(const k of ["float","feeder"])for(const field of ["reel","leader","turns"])$("rod-"+k+"-"+field).addEventListener("input",previewRodSetup);
  for(const k of ["rod","lost","missed","recast","weather","undo","exports"])$("visible-"+k).addEventListener("change",()=>{if(!applyPreferences({...preferences,buttonVisibility:{...preferences.buttonVisibility,[k]:$("visible-"+k).checked}},"buttonVisibility"))renderButtonVisibility();});
 }
