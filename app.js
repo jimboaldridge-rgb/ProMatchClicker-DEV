@@ -3,7 +3,7 @@ const MATCH_DURATION = 5 * 60 * 60 * 1000;
 
 const $ = id => document.getElementById(id);
 
-const FACTORY_PREFS=Object.freeze({carpOz:32,silverOz:2,ffiCold:7,ffiWarm:10,ffiLow:7,ffiHigh:30,fdiLow:1000,fdiMidLow:1010,fdiMidHigh:1020,fdiHigh:1030,manualPressure:false,weatherModel:"ukmo_seamless",weatherMode:"forecast",netWarningEnabled:true,netWarningPct:80,carpNetCount:3,silverNetCount:3,undoConfirmation:"first",windSettings:windDefaults(),customHookBaits:[],customFeedBaits:[],biteTimeActions:5,personalReels:[]});
+const FACTORY_PREFS=Object.freeze({carpOz:32,silverOz:2,ffiCold:7,ffiWarm:10,ffiLow:7,ffiHigh:30,fdiLow:1000,fdiMidLow:1010,fdiMidHigh:1020,fdiHigh:1030,manualPressure:false,weatherModel:"ukmo_seamless",weatherMode:"forecast",netWarningEnabled:true,netWarningPct:80,carpNetCount:3,silverNetCount:3,undoConfirmation:"first",windSettings:windDefaults(),customHookBaits:[],customFeedBaits:[],biteTimeActions:5,personalReels:[],rodSetup:{float:null,feeder:null,pole:null},buttonVisibility:{}});
 let preferences={...FACTORY_PREFS};
 function validBiteTimeActions(n){return Number.isInteger(n)&&n>=2&&n<=100;}
 function validPersonalReels(list){
@@ -15,10 +15,18 @@ function personalReelCandidate(list,index,name,raw){
     if(index===null)next.push(entry);else if(Number.isInteger(index)&&index>=0&&index<next.length)next[index]=entry;else return null;
     return validPersonalReels(next)?next:null;
 }
+function rodDistance(leader,turns,cm){return Math.round((leader-turns*cm/100)*100)/100;}
+function rodKind(method){const m=String(method??"").trim().toLowerCase();return m.includes("pole")?"pole":m.includes("waggler")||m.includes("float")?"float":m.includes("feeder")||m==="bomb"?"feeder":null;}
+function validRodSetup(p){return !!p&&typeof p==="object"&&["float","feeder","pole"].every(k=>{const v=p[k];if(v===null)return true;if(!v||typeof v!=="object")return false;if(k==="pole")return Number.isInteger(v.section)&&v.section>=1&&v.section<=16&&[.25,.5,.75,1].includes(v.fraction);return validPersonalReels([{name:v.name,cm:v.cm}])&&Number.isFinite(v.leader)&&v.leader>0&&Number.isFinite(v.turns)&&v.turns>=0&&v.leader-v.turns*v.cm/100>=-1e-9;});}
+function emptyRodSetup(){return {float:null,feeder:null,pole:null};}
+function validButtonVisibility(v){return !!v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).every(k=>["rod","lost","missed","recast","weather","undo","exports"].includes(k)&&typeof v[k]==="boolean");}
+const ROD_CSV_COLUMNS=["Setup_Type","Reel_Name","Reel_Retrieval_cm","Leader_Length_m","Handle_Turns_Back","Fishing_Distance_m","Pole_Section","Pole_Section_Fraction"];
+function rodCSV(event,setup){const k=rodKind(event?.method),v=setup?.[k];if(!v)return Array(8).fill("");return k==="pole"?[k,"","","","","",v.section,v.fraction]:[k,csvText(v.name),v.cm,v.leader,v.turns,rodDistance(v.leader,v.turns,v.cm),"",""];}
+function rodRows(events){let setup=null;return events.map(e=>{if(e.rodSetup!==undefined)setup=e.rodSetup;return rodCSV(e,setup);});}
 function validPreferences(p){
     if(!p||typeof p!=="object"||Array.isArray(p)||Object.keys(p).some(k=>!Object.hasOwn(FACTORY_PREFS,k))||typeof p.manualPressure!=="boolean"||!Object.hasOwn(WX_MODELS,p.weatherModel??"ukmo_seamless")||!WX_MODES.includes(p.weatherMode??"forecast"))return false;
     const inRange=(v,min,max,step)=>Number.isFinite(v)&&v>=min&&v<=max&&Math.abs(v/step-Math.round(v/step))<1e-7;
-    return (p.personalReels===undefined||validPersonalReels(p.personalReels))&&(p.biteTimeActions===undefined||validBiteTimeActions(p.biteTimeActions))&&["customHookBaits","customFeedBaits"].every(k=>p[k]===undefined||validBaitList(p[k]))&&(p.windSettings===undefined||windValid(p.windSettings))&&["always","first","never"].includes(p.undoConfirmation??"first")&&(p.netWarningEnabled===undefined||typeof p.netWarningEnabled==="boolean")&&inRange(p.netWarningPct??80,50,95,5)&&["carpNetCount","silverNetCount"].every(k=>inRange(p[k]??3,1,20,1))&&["carpOz","silverOz"].every(k=>inRange(p[k],1,1600,1))&&
+    return (p.rodSetup===undefined||validRodSetup(p.rodSetup))&&(p.buttonVisibility===undefined||validButtonVisibility(p.buttonVisibility))&&(p.personalReels===undefined||validPersonalReels(p.personalReels))&&(p.biteTimeActions===undefined||validBiteTimeActions(p.biteTimeActions))&&["customHookBaits","customFeedBaits"].every(k=>p[k]===undefined||validBaitList(p[k]))&&(p.windSettings===undefined||windValid(p.windSettings))&&["always","first","never"].includes(p.undoConfirmation??"first")&&(p.netWarningEnabled===undefined||typeof p.netWarningEnabled==="boolean")&&inRange(p.netWarningPct??80,50,95,5)&&["carpNetCount","silverNetCount"].every(k=>inRange(p[k]??3,1,20,1))&&["carpOz","silverOz"].every(k=>inRange(p[k],1,1600,1))&&
         ["ffiCold","ffiWarm","ffiLow","ffiHigh"].every(k=>inRange(p[k],0,35,0.5))&&p.ffiCold<p.ffiWarm&&p.ffiLow<p.ffiHigh&&
         ["fdiLow","fdiMidLow","fdiMidHigh","fdiHigh"].every(k=>inRange(p[k],925.6,1053.6,0.1))&&p.fdiLow<p.fdiMidLow&&p.fdiMidLow<p.fdiMidHigh&&p.fdiMidHigh<p.fdiHigh;
 }
@@ -71,7 +79,32 @@ function bindPersonalReels(){
     $("reel-cancel").addEventListener("click",()=>{resetPersonalReelForm();$("reel-status").textContent="";});
     $("settings-dialog").addEventListener("close",()=>{resetPersonalReelForm();$("reel-status").textContent="";});
 }
+function applyButtonVisibility(){for(const k of ["rod","lost","missed","recast","weather","undo","exports"])document.body.classList.toggle("hide-button-"+k,preferences.buttonVisibility?.[k]===false);}
+function renderButtonVisibility(){for(const k of ["rod","lost","missed","recast","weather","undo","exports"]){$("visible-"+k).checked=preferences.buttonVisibility?.[k]!==false;$("visible-"+k).disabled=storageBusy||loadFailed||startupRecoveryPending;}applyButtonVisibility();}
+function openRodSetup(){
+ if(storageBusy||loadFailed||startupRecoveryPending||resultsPending())return;
+ const p=preferences.rodSetup??emptyRodSetup();
+ for(const k of ["float","feeder"]){const select=$("rod-"+k+"-reel");select.replaceChildren(new Option("Not set",""));const reels=preferences.personalReels??[];reels.forEach((r,i)=>select.add(new Option(r.name,String(i))));const v=p[k];if(v){const i=reels.findIndex(r=>r.name===v.name&&r.cm===v.cm);if(i>=0)select.value=String(i);else{select.add(new Option(v.name+" (saved calibration)","saved"));select.value="saved";}}$("rod-"+k+"-leader").value=v?.leader??"";$("rod-"+k+"-turns").value=v?.turns??"";}
+ $("rod-pole-section").value=p.pole?.section??"";$("rod-pole-fraction").value=p.pole?.fraction??1;$("rod-error").textContent="";previewRodSetup();$("rod-dialog").showModal();
+}
+function readRod(k){const choice=$("rod-"+k+"-reel").value;if(choice==="")return null;const reel=choice==="saved"?preferences.rodSetup?.[k]:(preferences.personalReels??[])[Number(choice)];const l=$("rod-"+k+"-leader").value,t=$("rod-"+k+"-turns").value;if(!reel||l.trim()===""||t.trim()==="")return false;const v={name:reel.name,cm:reel.cm,leader:Number(l),turns:Number(t)};return validRodSetup({...emptyRodSetup(),[k]:v})?v:false;}
+function previewRodSetup(){for(const k of ["float","feeder"]){const v=readRod(k);$("rod-"+k+"-distance").textContent=v===null?"Not set":v===false?"Enter valid length and turns":rodDistance(v.leader,v.turns,v.cm).toFixed(2)+" m ("+v.cm.toFixed(1)+" cm/turn)";}}
+function saveRodSetup(){
+ if(storageBusy||loadFailed||startupRecoveryPending||resultsPending())return;
+ const section=$("rod-pole-section").value,p={float:readRod("float"),feeder:readRod("feeder"),pole:section===""?null:{section:Number(section),fraction:Number($("rod-pole-fraction").value)}};
+ if(!validRodSetup(p)){$("rod-error").textContent="Check reel selection, leader length and turns. Distance cannot be negative.";return;}
+ const previous=preferences,old=state.tacticChanges;preferences={...preferences,rodSetup:p};
+ if(matchActive()){state.tacticChanges=[...(old??[])];recordTactic("Rod_Setup_Change",{rodSetup:p});}
+ if(!saveState()){preferences=previous;state.tacticChanges=old;$("rod-error").textContent="Save failed. Please retry.";return;}
+ $("rod-dialog").close();updateDisplay();
+}
+function bindRodSetup(){
+ $("rod-setup-button").addEventListener("click",openRodSetup);$("rod-save").addEventListener("click",saveRodSetup);$("rod-cancel").addEventListener("click",()=>$("rod-dialog").close());
+ for(const k of ["float","feeder"])for(const field of ["reel","leader","turns"])$("rod-"+k+"-"+field).addEventListener("input",previewRodSetup);
+ for(const k of ["rod","lost","missed","recast","weather","undo","exports"])$("visible-"+k).addEventListener("change",()=>{if(!applyPreferences({...preferences,buttonVisibility:{...preferences.buttonVisibility,[k]:$("visible-"+k).checked}},"buttonVisibility"))renderButtonVisibility();});
+}
 function renderPreferences(){
+    renderButtonVisibility();
     renderPersonalReels();
     windRenderSettings();
     for(const spec of PREF_STEPS){
@@ -105,6 +138,7 @@ function applyPreferences(next,key=null){
     renderPreferences();updateDisplay();return true;
 }
 function bindPreferences(){
+    bindRodSetup();
     bindPersonalReels();
     windBind();
     $("bt-actions-slider").addEventListener("input",()=>{$("bt-actions-value").textContent=$("bt-actions-slider").value;});
@@ -441,7 +475,7 @@ function cycleMethod(){
     const choices=availableMethods(),next=choices[(choices.indexOf(currentMethod())+1)%choices.length];
     if(next===currentMethod())return;
     state.recastStartedAt=null;state.recastAnchorOrder=null;
-    state.method=next;recordTactic("Method_Change");saveState();updateDisplay();
+    state.method=next;recordTactic("Method_Change",{rodSetup:preferences.rodSetup??emptyRodSetup()});saveState();updateDisplay();
 }
 function updateMethodDisplay(){
     const button=$("method-button");
@@ -613,7 +647,7 @@ function validNetTactics(match){
         if(!(match[k]??[]).every(f=>f&&(!Object.hasOwn(f,"net")||net(f.net)&&(!match.netCounts||f.net<=match.netCounts[k]))&&feed(f.feedBait)))return false;
     }
     const changes=match.tacticChanges??[];
-    return Array.isArray(changes)&&changes.every(e=>e&&time(e.time)&&["Starting_Tactics","Hook_Bait_Change","Feed_Bait_Change","Method_Change","Net_Change"].includes(e.type)&&hook(e.hookBait)&&feed(e.feedBait)&&method(e.method)&&(e.type!=="Net_Change"||["Carp/F1","Silver"].includes(e.category)&&net(e.net)&&net(e.previousNet)));
+    return Array.isArray(changes)&&changes.every(e=>e&&time(e.time)&&["Starting_Tactics","Hook_Bait_Change","Feed_Bait_Change","Method_Change","Net_Change","Rod_Setup_Change"].includes(e.type)&&(e.rodSetup===undefined||validRodSetup(e.rodSetup))&&hook(e.hookBait)&&feed(e.feedBait)&&method(e.method)&&(e.type!=="Net_Change"||["Carp/F1","Silver"].includes(e.category)&&net(e.net)&&net(e.previousNet)));
 }
 const EXTRA_EVENT_COLUMNS=["Feed_Bait","Keepnet_Number","Previous_Keepnet_Number"];
 function extraEventCSV(event){return [csvText(event?.feedBait),event?.net??"",event?.previousNet??""];}
@@ -1113,6 +1147,7 @@ function updateTimer() {
 }
 
 function updateDisplay() {
+    applyButtonVisibility();
     wxRender();
     $("export-weather").disabled=matchActive()||resultsPending()||storageBusy||state.endTime===null;$("export-all-weather").disabled=matchActive()||resultsPending()||storageBusy;
            $("carp-average").textContent =
@@ -1321,7 +1356,7 @@ async function startMatch() {
         state.activeNets={carp:1,silver:1};
         state.netCounts={carp:preferences.carpNetCount,silver:preferences.silverNetCount};
         if(state.weather){const m=wxManual(state.weather);if(state.matchSetup.airTempC!=null||state.matchSetup.waterTempC!=null){const at=state.startTime;state.weather={...state.weather,manual:[...state.weather.manual,{at,pressure:m.pressure??null,pressureAt:m.pressureAt??null,air:state.matchSetup.airTempC??m.air??null,airAt:state.matchSetup.airTempC!=null?at:m.airAt??null,water:state.matchSetup.waterTempC??m.water??null,waterAt:state.matchSetup.waterTempC!=null?at:m.waterAt??null}]};}}
-        recordTactic("Starting_Tactics",{},state.startTime);
+        recordTactic("Starting_Tactics",{rodSetup:preferences.rodSetup??emptyRodSetup()},state.startTime);
         preparedMatch = null;
         if (!saveState()) {
             state = previous;
@@ -1461,15 +1496,16 @@ function exportCSV(emergency = false) {
     }
 
     const events=matchEvents(state);
+    const rodData=rodRows(events);
     const bt=biteTimeSeries(events,state.startTime,biteTimeWindow(state));
     const common=[new Date(state.startTime).toISOString(),state.endTime!==null?new Date(state.endTime).toISOString():""];
-    const rows=[["Match_Start","Match_End","Catch_Number","Catch_Timestamp","Category","Estimated_Weight_lb","Elapsed_Seconds",...MATCH_SETUP_COLUMNS,"Record_Type",...INDICATION_CSV_COLUMNS,...BAIT_CSV_COLUMNS,...WX_EVENT_COLUMNS,...EXTRA_EVENT_COLUMNS,...BT_CSV_COLUMNS,...RESULT_CSV_COLUMNS].join(",")];
+    const rows=[["Match_Start","Match_End","Catch_Number","Catch_Timestamp","Category","Estimated_Weight_lb","Elapsed_Seconds",...MATCH_SETUP_COLUMNS,"Record_Type",...INDICATION_CSV_COLUMNS,...BAIT_CSV_COLUMNS,...WX_EVENT_COLUMNS,...EXTRA_EVENT_COLUMNS,...BT_CSV_COLUMNS,...RESULT_CSV_COLUMNS,...ROD_CSV_COLUMNS].join(",")];
     let catchNumber=0;
     events.forEach((event,index)=>{
         const caught=event.type==="Catch";
-        rows.push([...common,caught?++catchNumber:"",caught?new Date(event.time).toISOString():"",event.category??"",caught?event.weightOz/16:"",Math.floor((event.time-state.startTime)/1000),...matchSetupCSV(state),event.type,...indicationCSV(state,event,index+1),...baitCSV(state,event),...wxEventCSV(event),...extraEventCSV(event),...biteTimeCSV(state,bt,index),...resultCSV(state)].join(","));
+        rows.push([...common,caught?++catchNumber:"",caught?new Date(event.time).toISOString():"",event.category??"",caught?event.weightOz/16:"",Math.floor((event.time-state.startTime)/1000),...matchSetupCSV(state),event.type,...indicationCSV(state,event,index+1),...baitCSV(state,event),...wxEventCSV(event),...extraEventCSV(event),...biteTimeCSV(state,bt,index),...resultCSV(state),...rodData[index]].join(","));
     });
-    if(!events.length)rows.push([...common,"","","","","",...matchSetupCSV(state),"Match_Summary",...indicationCSV(state),...baitCSV(state),...wxEventCSV(null,state),...extraEventCSV(null),...biteTimeCSV(state,bt),...resultCSV(state)].join(","));
+    if(!events.length)rows.push([...common,"","","","","",...matchSetupCSV(state),"Match_Summary",...indicationCSV(state),...baitCSV(state),...wxEventCSV(null,state),...extraEventCSV(null),...biteTimeCSV(state,bt),...resultCSV(state),...Array(8).fill("")].join(","));
 
     const blob = new Blob(
         [rows.join("\r\n")],
@@ -1531,21 +1567,22 @@ async function exportAllMatches() {
             "Record_Type",
             ...MATCH_SETUP_COLUMNS,
             ...INDICATION_CSV_COLUMNS,
-            ...BAIT_CSV_COLUMNS,...WX_EVENT_COLUMNS,...EXTRA_EVENT_COLUMNS,...BT_CSV_COLUMNS,...RESULT_CSV_COLUMNS
+            ...BAIT_CSV_COLUMNS,...WX_EVENT_COLUMNS,...EXTRA_EVENT_COLUMNS,...BT_CSV_COLUMNS,...RESULT_CSV_COLUMNS,...ROD_CSV_COLUMNS
         ].join(",")];
 
         matches.forEach(match => {
 
             const events=matchEvents(match);
-            const bt=biteTimeSeries(events,match.startTime,biteTimeWindow(match));
+            const rodData=rodRows(events);
+    const bt=biteTimeSeries(events,match.startTime,biteTimeWindow(match));
             const totalFish=match.carp.length+match.silver.length;
             const totalOz=[...match.carp,...match.silver].reduce((total,fish)=>total+fish.weightOz,0);
             const common=[match.matchId,new Date(match.startTime).toISOString(),new Date(match.endTime).toISOString(),Math.floor((match.endTime-match.startTime)/1000)];
-            rows.push([...common,"","","","","","",totalFish,totalOz/16,"Match_Summary",...matchSetupCSV(match),...indicationCSV(match),...baitCSV(match),...wxEventCSV(null,match),...extraEventCSV(null),...biteTimeCSV(match,bt),...resultCSV(match)].join(","));
+            rows.push([...common,"","","","","","",totalFish,totalOz/16,"Match_Summary",...matchSetupCSV(match),...indicationCSV(match),...baitCSV(match),...wxEventCSV(null,match),...extraEventCSV(null),...biteTimeCSV(match,bt),...resultCSV(match),...Array(8).fill("")].join(","));
             let catchNumber=0;
             events.forEach((event,index)=>{
                 const caught=event.type==="Catch";
-                rows.push([...common,caught?++catchNumber:"",caught?new Date(event.time).toISOString():"",event.category??"",caught?event.weightOz/16:"",caught?event.weightOz:"",Math.floor((event.time-match.startTime)/1000),totalFish,totalOz/16,event.type,...matchSetupCSV(match),...indicationCSV(match,event,index+1),...baitCSV(match,event),...wxEventCSV(event),...extraEventCSV(event),...biteTimeCSV(match,bt,index),...resultCSV(match)].join(","));
+                rows.push([...common,caught?++catchNumber:"",caught?new Date(event.time).toISOString():"",event.category??"",caught?event.weightOz/16:"",caught?event.weightOz:"",Math.floor((event.time-match.startTime)/1000),totalFish,totalOz/16,event.type,...matchSetupCSV(match),...indicationCSV(match,event,index+1),...baitCSV(match,event),...wxEventCSV(event),...extraEventCSV(event),...biteTimeCSV(match,bt,index),...resultCSV(match),...rodData[index]].join(","));
             });
         });
 
