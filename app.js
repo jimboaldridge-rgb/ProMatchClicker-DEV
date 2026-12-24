@@ -162,15 +162,16 @@ function validResults(m){
     const r=m.results;
     if(r===undefined)return true;
     if(!r||m.endTime==null||m.startTime==null)return false;
-    if(r.status==="pending")return Object.keys(r).length===1;
+    if(r.report!==undefined&&(!r.report||!["notes","draft"].every(k=>typeof r.report[k]==="string"&&r.report[k].length<=20000)))return false;
+    if(r.status==="pending")return Object.keys(r).every(k=>k==="status"||k==="report");
     return r.status==="confirmed"&&validTime(r.confirmedAt)&&r.confirmedAt>=m.endTime&&validResultOz(r.ownOz)&&
         (r.position===null||Number.isSafeInteger(r.position)&&r.position>=1)&&Array.isArray(r.topOz)&&r.topOz.length===3&&
         r.topOz.every(v=>v===null||validResultOz(v))&&(!(r.position>=1&&r.position<=3)||r.topOz[r.position-1]===r.ownOz);
 }
-const RESULT_CSV_COLUMNS=["Results_Status","Confirmed_Weight_lb","Confirmed_Weight_oz","Final_Position","First_Place_Weight_lb","First_Place_Weight_oz","Second_Place_Weight_lb","Second_Place_Weight_oz","Third_Place_Weight_lb","Third_Place_Weight_oz","Results_Confirmed_At"];
+const RESULT_CSV_COLUMNS=["Results_Status","Confirmed_Weight_lb","Confirmed_Weight_oz","Final_Position","First_Place_Weight_lb","First_Place_Weight_oz","Second_Place_Weight_lb","Second_Place_Weight_oz","Third_Place_Weight_lb","Third_Place_Weight_oz","Results_Confirmed_At","Match_Report_Notes","Match_Report_Draft"];
 function resultCSV(m){
     const r=m.results,weight=v=>v==null?["",""]:[v/16,v];
-    return r?.status==="confirmed"?["confirmed",...weight(r.ownOz),r.position??"",...r.topOz.flatMap(weight),new Date(r.confirmedAt).toISOString()]:[r?.status??(m.endTime!=null?"legacy":""),...Array(10).fill("")];
+    return [...(r?.status==="confirmed"?["confirmed",...weight(r.ownOz),r.position??"",...r.topOz.flatMap(weight),new Date(r.confirmedAt).toISOString()]:[r?.status??(m.endTime!=null?"legacy":""),...Array(10).fill("")]),csvText(r?.report?.notes),csvText(r?.report?.draft)];
 }
 function newMatch() {
     return {
@@ -1469,6 +1470,7 @@ function openMatchResults(){
     for(const k of RESULT_KEYS)for(const u of ["lb","oz"])$("result-"+k+"-"+u).value="";
     $("result-position").value="";$("result-other-position").value="";$("result-error").textContent="";
     $("result-estimated").textContent=formatWeight(totalWeight(state.carp)+totalWeight(state.silver));
+    $("report-notes").value=state.results?.report?.notes??"";$("report-draft").value=state.results?.report?.draft??"";$("report-status").textContent="";
     renderResultLink();$("match-results-dialog").showModal();
 }
 async function confirmMatchResults(){
@@ -1480,6 +1482,7 @@ async function confirmMatchResults(){
         const position=selectedResultPosition();
         if($("result-position").value==="other"&&(position===null||position<4))throw Error("Enter a finishing position of 4 or lower in the rankings.");
         result=buildResults(own,position,RESULT_KEYS.slice(1).map((k,i)=>position===i+1?own:read(k)),Date.now());
+        result.report=readMatchReport();
         if(!validResults({...state,results:result}))throw Error("Invalid match results.");
     }catch(e){$("result-error").textContent=e.message;return;}
     setStorageBusy(true);
@@ -2033,7 +2036,7 @@ async function createFullBackup(settingsOnly=false) {
         if(!fishingDB)await openFishingDB();
         const stores=settingsOnly?{matches:[],settings:[],exportQueue:[]}:await readBackupStores();
         if(!settingsOnly&&state.endTime!==null){const snapshot=archiveState(state),i=stores.matches.findIndex(m=>m.matchId===snapshot.matchId);if(i>=0&&resultsPending(stores.matches[i])&&snapshot.results?.status==="confirmed"){const {results:oldResults,...oldData}=stores.matches[i],{results:newResults,...newData}=snapshot;if(sameArchive(oldData,newData))stores.matches[i]=snapshot;}}
-        const backup=validateBackup({format:"ProMatchClickerBackup",version:1,appVersion:"0.2.5 DEV R29",backupType:settingsOnly?"settings":"full",devicePreferences:{tickEnabled,autoReturnSeconds},generatedAt:Date.now(),
+        const backup=validateBackup({format:"ProMatchClickerBackup",version:1,appVersion:"0.2.5 DEV R30",backupType:settingsOnly?"settings":"full",devicePreferences:{tickEnabled,autoReturnSeconds},generatedAt:Date.now(),
             currentState:settingsOnly?newMatch():state,draft:settingsOnly?null:preparedMatch,savedLocations,savedMethods,preferences:settingsOnly?{...preferences,rodSetup:emptyRodSetup()}:preferences,...stores});
         const content=JSON.stringify(backup);
         const raw=new Blob([content],{type:"application/json"});
@@ -2201,7 +2204,13 @@ $("end-match").addEventListener("click",()=>{if(matchActive())endMatch();else if
 for(const id of ["result-own-lb","result-own-oz","result-other-position"])$(id).addEventListener("input",renderResultLink);
 $("result-position").addEventListener("change",renderResultLink);
 $("result-confirm").addEventListener("click",confirmMatchResults);
-$("result-later").addEventListener("click",()=>$("match-results-dialog").close());
+function readMatchReport(){return {notes:$("report-notes").value,draft:$("report-draft").value};}
+function reportFacts(){const p=state.matchSetup??{},own=readResultWeight($("result-own-lb").value,$("result-own-oz").value),position=selectedResultPosition();return [p.venue&&"Venue: "+p.venue,p.lake&&"Lake: "+p.lake,p.peg&&"Peg: "+p.peg,"Recorded carp/F1s: "+state.carp.length,"Recorded silverfish: "+state.silver.length,own!==null?"Confirmed weight: "+Math.floor(own/16)+" lb "+own%16+" oz":"Confirmed weight not entered",position!==null?"Finishing position: "+position:"Finishing position not entered"].filter(Boolean).join("\n");}
+async function copyReportText(value){try{await navigator.clipboard.writeText(value);$("report-status").textContent="Copied. Ready to paste.";}catch(e){$("report-status").textContent="Clipboard unavailable. Select and copy the text manually.";}}
+$("report-build").addEventListener("click",()=>{try{if($("report-draft").value&&!confirm("Replace the current report draft? Original notes are retained."))return;$("report-draft").value=(reportFacts()+"\n\n"+$("report-notes").value).slice(0,20000);$("report-status").textContent="Offline factual draft created. Edit before posting.";}catch(e){$("report-status").textContent=e.message;}});
+$("report-copy").addEventListener("click",()=>copyReportText($("report-draft").value||$("report-notes").value));
+$("report-ai-copy").addEventListener("click",()=>{try{copyReportText("Rewrite these match notes in British English as a natural Facebook fishing post. Preserve all facts, do not invent results or tactics.\n\n"+reportFacts()+"\n\n"+$("report-notes").value);}catch(e){$("report-status").textContent=e.message;}});
+$("result-later").addEventListener("click",()=>{if(($("report-notes").value||$("report-draft").value)&&!confirm("Unconfirmed report edits are not saved. Close anyway?"))return;$("match-results-dialog").close();});
 $("export-match").addEventListener("click", exportCSV);
 $("export-all-matches").addEventListener("click", exportAllMatches);
 document.addEventListener("visibilitychange", () => {
