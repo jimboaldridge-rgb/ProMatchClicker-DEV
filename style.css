@@ -711,7 +711,7 @@ body.hide-button-missed #missed-bite-button{display:none!important}
 body.hide-button-recast #recast-section{display:none!important}
 body.hide-button-weather #weather-panel{display:none!important}
 body.hide-button-undo #undo-last-action{display:none!important}
-body.hide-button-exports #export-match,body.hide-button-exports #export-all-matches,body.hide-button-exports #export-weather,body.hide-button-exports #export-all-weather{display:none!important}
+body.hide-button-exports #export-match{display:none!important}
 #setup-rod-button{width:100%;min-height:44px;margin:8px 0}#rod-dialog-title:focus{outline:none}
 
 #live-statistics{margin:12px 0;padding:10px;border:1px solid #405363;border-radius:10px}#live-statistics summary{font-weight:bold;cursor:pointer}.live-stat-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}.live-stat-grid>div{padding:8px;background:#1c2935;border-radius:8px;min-width:0}.live-stat-grid span,.live-stat-grid strong{display:block;overflow-wrap:anywhere}.live-stat-grid span,#live-window{font-size:12px}.live-stat-grid strong{font-size:17px;margin-top:5px}body.hide-button-stats #live-statistics{display:none!important}
@@ -723,3 +723,5 @@ label.prediction-row{display:grid;grid-template-columns:minmax(0,1fr) 65px 16px;
 #weather-alert-banner{position:fixed;top:env(safe-area-inset-top,0px);left:12px;right:12px;z-index:1000;width:calc(100% - 24px);box-sizing:border-box;background:#243444;color:white;border:2px solid #eab308;border-radius:12px;padding:12px;box-shadow:0 4px 16px #0008;text-align:left}#weather-alert-banner[hidden]{display:none!important}#weather-alert-banner strong,#weather-alert-banner span,#weather-alert-banner small{display:block;margin:4px 0}#weather-alert-banner strong{color:#facc15}
 
 #match-forecast-dialog #match-forecast-close{margin-top:8px}
+
+.history-exports{display:grid;gap:8px;margin:8px 0}.history-exports button{width:100%;margin:0}#export-weather[hidden]{display:none!important}
