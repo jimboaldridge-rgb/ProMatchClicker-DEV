@@ -1,4 +1,4 @@
-const CACHE_NAME = "PMCDEV-v0.2.5-r33";
+const CACHE_NAME = "PMCDEV-v0.2.5-r34";
 
 const APP_FILES = [
     "./",
@@ -19,7 +19,7 @@ self.addEventListener("install", event => {
         caches.open(CACHE_NAME)
             .then(async cache => {
                 const responses=await Promise.all(APP_FILES.map(async path=>{const request=new Request(new URL(path,self.registration.scope),{cache:"reload"});const response=await fetch(request);if(!response.ok)throw Error("Update download failed: "+path);return [path,response];}));
-                for(const [path,response] of responses){if((path==="./"||path==="./index.html")&&!(await response.clone().text()).includes("PREVIEW R33"))throw Error("Update version mismatch");}
+                for(const [path,response] of responses){if((path==="./"||path==="./index.html")&&!(await response.clone().text()).includes("PREVIEW R34"))throw Error("Update version mismatch");}
                 await Promise.all(responses.map(([path,response])=>cache.put(new URL(path,self.registration.scope),response)));
             })
             .then(() => self.skipWaiting())
