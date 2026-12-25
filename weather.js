@@ -15,7 +15,7 @@ function wxCoords(c){return !!c&&Number.isFinite(c.lat)&&Math.abs(c.lat)<=90&&Nu
 function wxDistance(a,b){if(!wxCoords(a)||!wxCoords(b))return Infinity;const rad=Math.PI/180,dlat=(b.lat-a.lat)*rad,dlon=(b.lon-a.lon)*rad;return 12742000*Math.asin(Math.min(1,Math.sqrt(Math.sin(dlat/2)**2+Math.cos(a.lat*rad)*Math.cos(b.lat*rad)*Math.sin(dlon/2)**2)));}
 function wxLocationValid(v){return (!v.postcode||typeof v.postcode==="string"&&v.postcode.length<=12)&&(!v.coords||wxCoords(v.coords))&&(!v.lakeCoords||Array.isArray(v.lakeCoords)&&v.lakeCoords.every(l=>typeof l.lake==="string"&&l.lake.length<=120&&wxCoords(l.coords)));}
 function wxDateValid(v){return v==null||v===""||typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v));}
-function wxValid(w){return w==null||typeof w==="object"&&wxLocationValid(w)&&WX_MODES.includes(w.mode)&&Object.hasOwn(WX_MODELS,w.model)&&Array.isArray(w.batches)&&w.batches.length<=100&&Array.isArray(w.manual)&&w.manual.length<=1000&&w.batches.every(b=>validTime(b.at)&&wxCoords(b.coords)&&(b.windProfile===undefined||windProfileValid(b.windProfile))&&Array.isArray(b.models)&&b.models.every(m=>Object.hasOwn(WX_MODELS,m.id)&&Array.isArray(m.rows)&&m.rows.length<=600&&m.rows.every(r=>Array.isArray(r)&&r.length===11&&validTime(r[0])&&r.slice(1).every(v=>v===null||Number.isFinite(v)))))&&w.manual.every(m=>validTime(m.at)&&["pressure","air","water"].every(k=>m[k]===null||Number.isFinite(m[k])&&validTime(m[k+"At"])));}
+function wxValid(w){return w==null||typeof w==="object"&&wxLocationValid(w)&&WX_MODES.includes(w.mode)&&Object.hasOwn(WX_MODELS,w.model)&&Array.isArray(w.batches)&&w.batches.length<=100&&Array.isArray(w.manual)&&w.manual.length<=1000&&w.batches.every(b=>validTime(b.at)&&wxCoords(b.coords)&&(b.windProfile===undefined||windProfileValid(b.windProfile))&&Array.isArray(b.models)&&b.models.every(m=>Object.hasOwn(WX_MODELS,m.id)&&Array.isArray(m.rows)&&m.rows.length<=600&&m.rows.every(r=>Array.isArray(r)&&(r.length===11||r.length===12&&(r[11]===null||Number.isFinite(r[11])&&r[11]>=0&&r[11]<=100))&&validTime(r[0])&&r.slice(1).every(v=>v===null||Number.isFinite(v)))))&&w.manual.every(m=>validTime(m.at)&&["pressure","air","water"].every(k=>m[k]===null||Number.isFinite(m[k])&&validTime(m[k+"At"])));}
 function wxNew(p){const v=savedLocations.find(x=>locationKey(x.venue)===locationKey(p.venue));const postcode=wxPostcode(p.postcode??v?.postcode);const same=postcode===wxPostcode(v?.postcode);return {postcode,coords:same?(v?.lakeCoords?.find(l=>locationKey(l.lake)===locationKey(p.lake))?.coords??v?.coords??null):null,mode:preferences.weatherMode??"forecast",model:preferences.weatherModel??"ukmo_seamless",batches:[],manual:[]};}
 function wxContext(){return matchActive()?state:preparedMatch;}
 function wxSetup(ctx){return ctx===state?state.matchSetup:ctx;}
@@ -126,7 +126,7 @@ function wxRows(data,seed,history=null,cutoff=Infinity){
         if(i===0){const initial=seed??wxHistorySeed(history,t,cutoff);if(initial!=null){estimate=initial;count=24;}}
         const input=air??(t<cutoff?wxNum(history?.get(t)):null);
         if(input!==null){estimate=estimate===null?input:estimate+(input-estimate)*(1-Math.exp(-1/72));count++;}else{estimate=null;count=0;}
-        last=t;return [t,...vals,count>=24?wxRound(estimate):null];
+        last=t;const probability=wxNum(h.precipitation_probability?.[i]);return [t,...vals,count>=24?wxRound(estimate):null,probability!==null&&probability>=0&&probability<=100?probability:null];
     });
 }
 function wxPersist(ctx,previous){if(ctx!==wxContext())return false;if(saveState(false))return true;ctx.weather=previous;wxMessage="Weather storage limit/error — previous data retained.";saveState(false);return false;}
@@ -166,7 +166,7 @@ async function wxRefresh(ctx=wxContext(),force=false){
             try{
                 const prev=wxLatest(prior,id),same=prev&&wxDistance(prev.b.coords,c)<500;
                 const dayStart=Math.floor(start/86400000)*86400000,seedCandidate=same?wxRow(prev.m,dayStart-86400000-3600000)?.[10]:null;
-                const query=new URLSearchParams({latitude:String(c.lat),longitude:String(c.lon),models:id,hourly:WX_FIELDS.join(","),wind_speed_unit:"mph",timezone:"GMT",timeformat:"unixtime",past_days:seedCandidate!=null?"1":"14",forecast_days:ctx===state?"3":"7"});
+                const query=new URLSearchParams({latitude:String(c.lat),longitude:String(c.lon),models:id,hourly:[...WX_FIELDS,"precipitation_probability"].join(","),wind_speed_unit:"mph",timezone:"GMT",timeformat:"unixtime",past_days:seedCandidate!=null?"1":"14",forecast_days:ctx===state?"3":"7"});
                 let d;try{d=await wxJSON("https://api.open-meteo.com/v1/forecast?"+query);}catch(e){if(query.get("past_days")==="0")throw e;query.set("past_days","0");d=await wxJSON("https://api.open-meteo.com/v1/forecast?"+query);}
                 const first=d.hourly?.time?.[0]*1000,seed=same?wxRow(prev.m,first-3600000)?.[10]:null;
                 let rows=wxRows(d,seed),waterHistory=seed!=null?"model + saved seed":"model-only";
@@ -284,9 +284,9 @@ function wxPreviewChart(id,rows,series,unit,window=null){
     const add=(tag,attrs,label)=>{const n=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,String(v));if(label!==undefined)n.textContent=label;svg.appendChild(n);return n;};
     const values=rows.flatMap(r=>series.map(s=>r[s.index])).filter(Number.isFinite);
     if(!values.length){add("text",{x:160,y:65,"text-anchor":"middle",fill:"#aab7c4","font-size":12},"No data available");return;}
-    let min=Math.min(...values),max=Math.max(...values);const pad=Math.max(unit==="hPa"?1:.5,(max-min)*.08);min-=pad;max+=pad;
+    let min=Math.min(...values),max=Math.max(...values);const pad=Math.max(unit==="hPa"?1:.5,(max-min)*.08);min-=pad;max+=pad;if(unit==="%"){min=0;max=100;}
     const X=i=>window?39+272*(rows[i][0]-window.start)/(window.end-window.start):39+i*272/Math.max(1,rows.length-1),Y=v=>12+(max-v)*94/(max-min);
-    for(let i=0;i<4;i++){const v=max-i*(max-min)/3,y=Y(v);add("line",{x1:39,x2:311,y1:y,y2:y,stroke:"#344454","stroke-dasharray":"3 3"});add("text",{x:35,y:y+3,"text-anchor":"end",fill:"#aab7c4","font-size":9},v.toFixed(unit==="hPa"?0:1));}
+    for(let i=0;i<(unit==="%"?5:4);i++){const v=max-i*(max-min)/(unit==="%"?4:3),y=Y(v);add("line",{x1:39,x2:311,y1:y,y2:y,stroke:"#344454","stroke-dasharray":"3 3"});add("text",{x:35,y:y+3,"text-anchor":"end",fill:"#aab7c4","font-size":9},v.toFixed(unit==="hPa"||unit==="%"?0:1));}
     for(const s of series){let path="",last=false;rows.forEach((r,i)=>{const v=r[s.index];if(!Number.isFinite(v)){last=false;return;}path+=(last?" L":" M")+X(i).toFixed(2)+" "+Y(v).toFixed(2);last=true;});if(path)add("path",{d:path,fill:"none",stroke:s.color,"stroke-width":2,"stroke-linejoin":"round"});rows.forEach((r,i)=>{if(Number.isFinite(r[s.index])&&!Number.isFinite(rows[i-1]?.[s.index])&&!Number.isFinite(rows[i+1]?.[s.index]))add("circle",{cx:X(i),cy:Y(r[s.index]),r:2,fill:s.color});});}
     if(window){
         const tx=t=>39+272*(t-window.start)/(window.end-window.start),fmt=t=>new Date(t).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"});
@@ -314,7 +314,7 @@ async function wxOpenSetupWeather(){
     try{
         const coords=wxSetupKnown(p)??await wxSetupLookup??await wxResolvePostcode(p.postcode);
         if(!wxCoords(coords))throw Error("Venue postcode unavailable");
-        const query=new URLSearchParams({latitude:String(coords.lat),longitude:String(coords.lon),models:model,hourly:WX_FIELDS.join(","),wind_speed_unit:"mph",timezone:"GMT",timeformat:"unixtime",past_days:"14",forecast_days:"1"});
+        const query=new URLSearchParams({latitude:String(coords.lat),longitude:String(coords.lon),models:model,hourly:[...WX_FIELDS,"precipitation_probability"].join(","),wind_speed_unit:"mph",timezone:"GMT",timeformat:"unixtime",past_days:"14",forecast_days:"1"});
         const data=await wxJSON("https://api.open-meteo.com/v1/forecast?"+query),at=Date.now();
         let rows=wxPreviewRows(data,at),historyFill=false;
         if(rows.some(r=>r[3]===null)){
@@ -334,7 +334,7 @@ async function wxOpenSetupWeather(){
 function wxMatchForecastRows(model,start,end){
     if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start)return [];
     const times=[start];for(let t=(Math.floor(start/3600000)+1)*3600000;t<end&&times.length<600;t+=3600000)times.push(t);times.push(end);
-    return times.map(t=>{const r=wxRow(model,t);return [t,r?.[2]??null,r?.[1]??null,r?.[10]??null];});
+    return times.map(t=>{const r=wxRow(model,t);return [t,r?.[2]??null,r?.[1]??null,r?.[10]??null,r?.[11]??null];});
 }
 function wxRenderMatchForecast(){
     const dialog=$("match-forecast-dialog");if(!dialog.open)return;
@@ -344,6 +344,7 @@ function wxRenderMatchForecast(){
     $("match-forecast-status").textContent=WX_MODELS[model]+(hit?" · downloaded "+fmt(hit.b.at)+(navigator.onLine===false?" · offline cache":" · saved forecast"):" · no forecast downloaded")+(wxBusy?" · refreshing…":"");
     wxPreviewChart("match-pressure-chart",rows,[{index:1,color:"#ffd166"}],"hPa",window);
     wxPreviewChart("match-temperature-chart",rows,[{index:2,color:"#fb923c"},{index:3,color:"#60a5fa"}],"°C",window);
+    wxPreviewChart("match-rain-chart",rows,[{index:4,color:"#60a5fa"}],"%",window);
     $("match-forecast-refresh").disabled=!matchActive()||wxBusy||storageBusy||loadFailed||navigator.onLine===false;
 }
 function wxOpenMatchForecast(){
@@ -419,7 +420,7 @@ function wxExport(matches){
     const cols=["Match_ID","Record_Type","Download_or_Measurement_UTC","Valid_UTC","Model","Latitude","Longitude","Grid_Latitude","Grid_Longitude","Air_C","Pressure_hPa","Wind_mph","Wind_deg","Gust_mph","Cloud_pct","Rain_mm","Humidity_pct","Solar_W_m2","Estimated_Water_C","Water_Model","Error","Actual_Air_C","Actual_Pressure_hPa","Actual_Water_C","Air_Measured_UTC","Pressure_Measured_UTC","Water_Measured_UTC","Wind_Compass","Water_History_Source","Wind_Speed_Score","Wind_Direction_Score","Wind_Season","Wind_Season_Mode","Wind_Score_Version","Wind_Colours_Enabled"];
     const rows=[cols.join(",")];const push=r=>rows.push([...r,...Array(Math.max(0,cols.length-r.length)).fill("")].map(wxCSVCell).join(","));
     for(const m of matches){if(m.startTime==null||m.endTime==null||!m.weather)continue;const id=wxISO(m.startTime),w=m.weather;
-        for(const b of w.batches){for(const model of b.models)for(const r of model.rows)push([id,"Forecast",wxISO(b.at),wxISO(r[0]),model.id,b.coords.lat,b.coords.lon,model.gridLat,model.gridLon,...r.slice(1),model.waterVersion??WX_LEGACY_VERSION,...Array(7).fill(""),wxCompass(r[4]),model.waterHistory??"model-only",...windForecastCSV(r,b.windProfile)]);for(const e of b.errors??[])push([id,"Unavailable",wxISO(b.at),"",e.id,b.coords.lat,b.coords.lon,...Array(13).fill(""),e.error]);}
+        for(const b of w.batches){for(const model of b.models)for(const r of model.rows)push([id,"Forecast",wxISO(b.at),wxISO(r[0]),model.id,b.coords.lat,b.coords.lon,model.gridLat,model.gridLon,...r.slice(1,11),model.waterVersion??WX_LEGACY_VERSION,...Array(7).fill(""),wxCompass(r[4]),model.waterHistory??"model-only",...windForecastCSV(r,b.windProfile)]);for(const e of b.errors??[])push([id,"Unavailable",wxISO(b.at),"",e.id,b.coords.lat,b.coords.lon,...Array(13).fill(""),e.error]);}
         for(const a of w.manual)push([id,"Manual",wxISO(a.at),...Array(18).fill(""),a.air,a.pressure,a.water,wxISO(a.airAt),wxISO(a.pressureAt),wxISO(a.waterAt)]);
     }
     if(rows.length===1){alert("No completed weather data to export.");return;}
