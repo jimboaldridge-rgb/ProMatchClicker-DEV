@@ -1529,7 +1529,15 @@ async function confirmMatchResults(){
     try{await ensureArchived();}catch(e){alert("Confirmed results saved locally, but history backup failed. Retry Export All Matches or create a full backup.");}
     finally{setStorageBusy(false);}
 }
-function exportCSV(emergency = false) {
+function matchZipParts(files){
+ const enc=new TextEncoder(),parts=[],central=[];let offset=0,centralSize=0;
+ const crc=bytes=>{let c=0xffffffff;for(const b of bytes){c^=b;for(let i=0;i<8;i++)c=(c>>>1)^((c&1)?0xedb88320:0);}return (c^0xffffffff)>>>0;};
+ const header=(n)=>{const b=new Uint8Array(n),v=new DataView(b.buffer);return {b,u16:(o,x)=>v.setUint16(o,x,true),u32:(o,x)=>v.setUint32(o,x,true)};};
+ for(const [name,content] of Object.entries(files)){const n=enc.encode(name),d=enc.encode(content),sum=crc(d),l=header(30),c=header(46);l.u32(0,0x04034b50);l.u16(4,20);l.u16(6,0x800);l.u16(12,33);l.u32(14,sum);l.u32(18,d.length);l.u32(22,d.length);l.u16(26,n.length);c.u32(0,0x02014b50);c.u16(4,20);c.u16(6,20);c.u16(8,0x800);c.u16(14,33);c.u32(16,sum);c.u32(20,d.length);c.u32(24,d.length);c.u16(28,n.length);c.u32(42,offset);parts.push(l.b,n,d);central.push(c.b,n);offset+=30+n.length+d.length;centralSize+=46+n.length;}
+ const e=header(22),count=Object.keys(files).length;e.u32(0,0x06054b50);e.u16(8,count);e.u16(10,count);e.u32(12,centralSize);e.u32(16,offset);return [...parts,...central,e.b];
+}
+function exportMatchBundle(){if(storageBusy||matchActive()||resultsPending()||state.startTime===null||state.endTime===null)return;try{const csv=exportCSV(false,true),weather=wxExport([state],true);if(typeof csv!=="string"||typeof weather!=="string")throw Error("Export data unavailable");const blob=new Blob(matchZipParts({"Match.csv":csv,"Weather.csv":weather,"Match_Data.json":JSON.stringify(state,null,2),"README.txt":"ProMatchClicker DEV R37 match analysis export. Times are UTC ISO timestamps or Unix milliseconds in JSON. Catch weights are estimates unless confirmed. Weather forecasts are not measured observations. Missing weather values are blank. External Elitech logs and audio transcripts are not included. This is not a full app backup."}),{type:"application/zip"});const url=URL.createObjectURL(blob),link=document.createElement("a");link.href=url;link.download="ProMatchClicker_DEV_Match_"+new Date(state.startTime).toISOString().replace(/[:.]/g,"-")+".zip";document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}catch(e){alert("Match export failed: "+e.message);}}
+function exportCSV(emergency = false, returnText = false) {
     emergency = emergency === true;
     if (storageBusy || (resultsPending()||matchActive()) && !(emergency && localSaveFailed)) return;
     if (state.startTime === null) {
@@ -1549,6 +1557,7 @@ function exportCSV(emergency = false) {
     });
     if(!events.length)rows.push([...common,"","","","","",...matchSetupCSV(state),"Match_Summary",...indicationCSV(state),...baitCSV(state),...wxEventCSV(null,state),...extraEventCSV(null),...biteTimeCSV(state,bt),...resultCSV(state),...liveCSV(state),...predictionCSV(state),alertCSV(state),...Array(8).fill("")].join(","));
 
+    if(returnText)return rows.join("\r\n");
     const blob = new Blob(
         [rows.join("\r\n")],
         { type: "text/csv;charset=utf-8;" }
@@ -2072,7 +2081,7 @@ async function createFullBackup(settingsOnly=false) {
         if(!fishingDB)await openFishingDB();
         const stores=settingsOnly?{matches:[],settings:[],exportQueue:[]}:await readBackupStores();
         if(!settingsOnly&&state.endTime!==null){const snapshot=archiveState(state),i=stores.matches.findIndex(m=>m.matchId===snapshot.matchId);if(i>=0&&resultsPending(stores.matches[i])&&snapshot.results?.status==="confirmed"){const {results:oldResults,...oldData}=stores.matches[i],{results:newResults,...newData}=snapshot;if(sameArchive(oldData,newData))stores.matches[i]=snapshot;}}
-        const backup=validateBackup({format:"ProMatchClickerBackup",version:1,appVersion:"0.2.5 DEV R36",backupType:settingsOnly?"settings":"full",devicePreferences:{tickEnabled,autoReturnSeconds},generatedAt:Date.now(),
+        const backup=validateBackup({format:"ProMatchClickerBackup",version:1,appVersion:"0.2.5 DEV R37",backupType:settingsOnly?"settings":"full",devicePreferences:{tickEnabled,autoReturnSeconds},generatedAt:Date.now(),
             currentState:settingsOnly?newMatch():state,draft:settingsOnly?null:preparedMatch,savedLocations,savedMethods,preferences:settingsOnly?{...preferences,rodSetup:emptyRodSetup()}:preferences,...stores});
         const content=JSON.stringify(backup);
         const raw=new Blob([content],{type:"application/json"});
@@ -2246,7 +2255,7 @@ async function copyReportText(value){try{await navigator.clipboard.writeText(val
 $("report-build").addEventListener("click",()=>{try{if($("report-draft").value&&!confirm("Replace the current report draft? Original notes are retained."))return;$("report-draft").value=(reportFacts()+"\n\n"+$("report-notes").value).slice(0,20000);$("report-status").textContent="Offline factual draft created. Edit before posting.";}catch(e){$("report-status").textContent=e.message;}});
 $("report-copy").addEventListener("click",()=>copyReportText($("report-draft").value||$("report-notes").value));
 $("result-later").addEventListener("click",()=>{if(($("report-notes").value||$("report-draft").value)&&!confirm("Unconfirmed report edits are not saved. Close anyway?"))return;$("match-results-dialog").close();});
-$("export-match").addEventListener("click", exportCSV);
+$("export-match").addEventListener("click", exportMatchBundle);
 $("export-all-matches").addEventListener("click", exportAllMatches);
 document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") {
