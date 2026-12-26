@@ -784,7 +784,7 @@ function validPreparedMatch(p) {
         Number.isSafeInteger(p.duration) && p.duration > 0 && p.duration % (p.type==="test"?60000:900000) === 0 &&
         ["carpAverage","silverAverage"].every(k => Number.isFinite(p[k]) && Number.isInteger(p[k]*16) && p[k]*16 >= 1 && p[k]*16 <= 1600) &&
         (p.clarity === null || Number.isInteger(p.clarity) && p.clarity >= 1 && p.clarity <= 10) &&
-        validStartTemperature(p.waterTempC) && validStartTemperature(p.airTempC) && wxDateValid(p.matchDate) && wxLocationValid(p) && wxValid(p.weather) &&
+        validStartTemperature(p.waterTempC) && validStartTemperature(p.airTempC) && wxDateValid(p.matchDate) && (p.plannedStart===undefined||/^([01]\d|2[0-3]):[0-5]\d$/.test(p.plannedStart)) && wxLocationValid(p) && wxValid(p.weather) &&
         (!Object.hasOwn(p,"keepnetLimitLb")||Number.isSafeInteger(p.keepnetLimitLb)&&p.keepnetLimitLb>=5&&p.keepnetLimitLb%5===0) &&
         ["hookBaits","feedBaits"].every(k=>!Object.hasOwn(p,k)||validBaitList(p[k]))&&(!Object.hasOwn(p,"methods")||validMethods(p.methods));
 }
@@ -1536,7 +1536,7 @@ function matchZipParts(files){
  for(const [name,content] of Object.entries(files)){const n=enc.encode(name),d=enc.encode(content),sum=crc(d),l=header(30),c=header(46);l.u32(0,0x04034b50);l.u16(4,20);l.u16(6,0x800);l.u16(12,33);l.u32(14,sum);l.u32(18,d.length);l.u32(22,d.length);l.u16(26,n.length);c.u32(0,0x02014b50);c.u16(4,20);c.u16(6,20);c.u16(8,0x800);c.u16(14,33);c.u32(16,sum);c.u32(20,d.length);c.u32(24,d.length);c.u16(28,n.length);c.u32(42,offset);parts.push(l.b,n,d);central.push(c.b,n);offset+=30+n.length+d.length;centralSize+=46+n.length;}
  const e=header(22),count=Object.keys(files).length;e.u32(0,0x06054b50);e.u16(8,count);e.u16(10,count);e.u32(12,centralSize);e.u32(16,offset);return [...parts,...central,e.b];
 }
-function exportMatchBundle(){if(storageBusy||matchActive()||resultsPending()||state.startTime===null||state.endTime===null)return;try{const csv=exportCSV(false,true),weather=wxExport([state],true);if(typeof csv!=="string"||typeof weather!=="string")throw Error("Export data unavailable");const blob=new Blob(matchZipParts({"Match.csv":csv,"Weather.csv":weather,"Match_Data.json":JSON.stringify(state,null,2),"README.txt":"ProMatchClicker DEV R37 match analysis export. Times are UTC ISO timestamps or Unix milliseconds in JSON. Catch weights are estimates unless confirmed. Weather forecasts are not measured observations. Missing weather values are blank. External Elitech logs and audio transcripts are not included. This is not a full app backup."}),{type:"application/zip"});const url=URL.createObjectURL(blob),link=document.createElement("a");link.href=url;link.download="ProMatchClicker_DEV_Match_"+new Date(state.startTime).toISOString().replace(/[:.]/g,"-")+".zip";document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}catch(e){alert("Match export failed: "+e.message);}}
+function exportMatchBundle(){if(storageBusy||matchActive()||resultsPending()||state.startTime===null||state.endTime===null)return;try{const csv=exportCSV(false,true),weather=wxExport([state],true);if(typeof csv!=="string"||typeof weather!=="string")throw Error("Export data unavailable");const blob=new Blob(matchZipParts({"Match.csv":csv,"Weather.csv":weather,"Match_Data.json":JSON.stringify(state,null,2),"README.txt":"ProMatchClicker DEV R38 match analysis export. Times are UTC ISO timestamps or Unix milliseconds in JSON. Catch weights are estimates unless confirmed. Weather forecasts are not measured observations. Missing weather values are blank. External Elitech logs and audio transcripts are not included. This is not a full app backup."}),{type:"application/zip"});const url=URL.createObjectURL(blob),link=document.createElement("a");link.href=url;link.download="ProMatchClicker_DEV_Match_"+new Date(state.startTime).toISOString().replace(/[:.]/g,"-")+".zip";document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}catch(e){alert("Match export failed: "+e.message);}}
 function exportCSV(emergency = false, returnText = false) {
     emergency = emergency === true;
     if (storageBusy || (resultsPending()||matchActive()) && !(emergency && localSaveFailed)) return;
@@ -2081,7 +2081,7 @@ async function createFullBackup(settingsOnly=false) {
         if(!fishingDB)await openFishingDB();
         const stores=settingsOnly?{matches:[],settings:[],exportQueue:[]}:await readBackupStores();
         if(!settingsOnly&&state.endTime!==null){const snapshot=archiveState(state),i=stores.matches.findIndex(m=>m.matchId===snapshot.matchId);if(i>=0&&resultsPending(stores.matches[i])&&snapshot.results?.status==="confirmed"){const {results:oldResults,...oldData}=stores.matches[i],{results:newResults,...newData}=snapshot;if(sameArchive(oldData,newData))stores.matches[i]=snapshot;}}
-        const backup=validateBackup({format:"ProMatchClickerBackup",version:1,appVersion:"0.2.5 DEV R37",backupType:settingsOnly?"settings":"full",devicePreferences:{tickEnabled,autoReturnSeconds},generatedAt:Date.now(),
+        const backup=validateBackup({format:"ProMatchClickerBackup",version:1,appVersion:"0.2.5 DEV R38",backupType:settingsOnly?"settings":"full",devicePreferences:{tickEnabled,autoReturnSeconds},generatedAt:Date.now(),
             currentState:settingsOnly?newMatch():state,draft:settingsOnly?null:preparedMatch,savedLocations,savedMethods,preferences:settingsOnly?{...preferences,rodSetup:emptyRodSetup()}:preferences,...stores});
         const content=JSON.stringify(backup);
         const raw=new Blob([content],{type:"application/json"});
@@ -2194,6 +2194,7 @@ function openSetup() {
     refreshLakeChoices(p.lake);
     $("setup-postcode").value=p.postcode??savedLocations.find(v=>locationKey(v.venue)===locationKey(p.venue))?.postcode??"";
     $("setup-date").value=p.matchDate??new Date().toISOString().slice(0,10);
+    $("setup-start-time").value=p.plannedStart??"10:00";
     $("setup-remember-location").checked=true;
     setSetupValue("duration",p.duration/60000);
     setSetupValue("keepnet-limit",p.keepnetLimitLb??DEFAULT_KEEPNET_LIMIT);
@@ -2208,6 +2209,7 @@ function openSetup() {
     $("new-method-setup").value="";$("new-hookBaits").value="";$("new-feedBaits").value="";
     ++baitRecallGeneration;$("bait-recall-status").textContent="";
     $("setup-dialog").showModal();
+    $("setup-heading").focus({preventScroll:true});$("setup-dialog").scrollTop=0;
     wxSetupChanged();
 }
 bindSetupControls();
@@ -2218,7 +2220,7 @@ $("setup-type").addEventListener("change",()=>setSetupValue("duration",Number($(
 $("setup-form").addEventListener("submit",event=>{
     event.preventDefault();
     if (matchActive() || storageBusy || loadFailed || startupRecoveryPending) return;
-    const draft={postcode:wxPostcode($("setup-postcode").value),matchDate:$("setup-date").value,type:$("setup-type").value,venue:readLocationChoice("venue"),lake:readLocationChoice("lake"),peg:$("setup-peg").value.trim(),duration:Number($("setup-duration").value)*60000,carpAverage:Number($("setup-carp").value)/16,silverAverage:Number($("setup-silver").value)/16,clarity:$("setup-clarity").value===""?null:Number($("setup-clarity").value),waterTempC:$("setup-water-temp").value===""?null:Number($("setup-water-temp").value),airTempC:$("setup-air-temp").value===""?null:Number($("setup-air-temp").value),hookBaits:readBaitChoices("hookBaits"),feedBaits:readBaitChoices("feedBaits"),methods:readBaitChoices("methods"),keepnetLimitLb:Number($("setup-keepnet-limit").value)};
+    const draft={postcode:wxPostcode($("setup-postcode").value),matchDate:$("setup-date").value,plannedStart:$("setup-start-time").value,type:$("setup-type").value,venue:readLocationChoice("venue"),lake:readLocationChoice("lake"),peg:$("setup-peg").value.trim(),duration:Number($("setup-duration").value)*60000,carpAverage:Number($("setup-carp").value)/16,silverAverage:Number($("setup-silver").value)/16,clarity:$("setup-clarity").value===""?null:Number($("setup-clarity").value),waterTempC:$("setup-water-temp").value===""?null:Number($("setup-water-temp").value),airTempC:$("setup-air-temp").value===""?null:Number($("setup-air-temp").value),hookBaits:readBaitChoices("hookBaits"),feedBaits:readBaitChoices("feedBaits"),methods:readBaitChoices("methods"),keepnetLimitLb:Number($("setup-keepnet-limit").value)};
     const gps=wxSetupGPSFor(draft);
     if (savePreparedMatch(draft,$("setup-remember-location").checked,gps)) {if(gps)wxSaveCatalog(preparedMatch,gps,gps.source==="postcode");$("setup-dialog").close();wxRefresh(preparedMatch,true);}
     else alert("Setup not saved. Your previous preparation is retained. Please retry.");
