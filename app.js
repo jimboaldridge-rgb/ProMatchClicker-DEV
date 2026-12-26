@@ -487,7 +487,11 @@ function recastClock(match=state,now=Date.now()){
     const last=indications.reduce((latest,e)=>Math.max(latest,e.time),-1);
     return {elapsed:Math.max(0,now-Math.max(anchor,last)),caption:last>=anchor?"Time since indication":"Time since cast"};
 }
+function isDragMethod(method){return typeof method==="string"&&["bomb","cage feeder"].includes(method.trim().toLowerCase());}
+function recordFeederDrag(){if(!canEditEvents()||!isDragMethod(currentMethod()))return false;const previous=state.tacticChanges;state.tacticChanges=[...(previous??[])];recordTactic("Bomb_Feeder_Drag");if(!saveState()){state.tacticChanges=previous;return false;}return true;}
 function updateRecastDisplay(){
+    $("feeder-drag-button").hidden=!matchActive()||!isDragMethod(currentMethod());
+    $("feeder-drag-button").disabled=!canEditEvents();
     $("recast-section").hidden=!matchActive()||!isRecastMethod(currentMethod());
     $("recast-button").disabled=!canRecast();
     $("recast-label").textContent=state.recastStartedAt==null?"CAST":"RECAST";
@@ -673,7 +677,7 @@ function validNetTactics(match){
         if(!(match[k]??[]).every(f=>f&&(!Object.hasOwn(f,"net")||net(f.net)&&(!match.netCounts||f.net<=match.netCounts[k]))&&feed(f.feedBait)))return false;
     }
     const changes=match.tacticChanges??[];
-    return Array.isArray(changes)&&changes.every(e=>e&&time(e.time)&&["Starting_Tactics","Hook_Bait_Change","Feed_Bait_Change","Method_Change","Net_Change","Rod_Setup_Change"].includes(e.type)&&(e.rodSetup===undefined||validRodSetup(e.rodSetup))&&hook(e.hookBait)&&feed(e.feedBait)&&method(e.method)&&(e.type!=="Net_Change"||["Carp/F1","Silver"].includes(e.category)&&net(e.net)&&net(e.previousNet)));
+    return Array.isArray(changes)&&changes.every(e=>e&&time(e.time)&&["Starting_Tactics","Hook_Bait_Change","Feed_Bait_Change","Method_Change","Net_Change","Rod_Setup_Change","Bomb_Feeder_Drag"].includes(e.type)&&(e.rodSetup===undefined||validRodSetup(e.rodSetup))&&hook(e.hookBait)&&feed(e.feedBait)&&method(e.method)&&(e.type!=="Net_Change"||["Carp/F1","Silver"].includes(e.category)&&net(e.net)&&net(e.previousNet)));
 }
 const EXTRA_EVENT_COLUMNS=["Feed_Bait","Keepnet_Number","Previous_Keepnet_Number"];
 function extraEventCSV(event){return [csvText(event?.feedBait),event?.net??"",event?.previousNet??""];}
@@ -1536,7 +1540,7 @@ function matchZipParts(files){
  for(const [name,content] of Object.entries(files)){const n=enc.encode(name),d=enc.encode(content),sum=crc(d),l=header(30),c=header(46);l.u32(0,0x04034b50);l.u16(4,20);l.u16(6,0x800);l.u16(12,33);l.u32(14,sum);l.u32(18,d.length);l.u32(22,d.length);l.u16(26,n.length);c.u32(0,0x02014b50);c.u16(4,20);c.u16(6,20);c.u16(8,0x800);c.u16(14,33);c.u32(16,sum);c.u32(20,d.length);c.u32(24,d.length);c.u16(28,n.length);c.u32(42,offset);parts.push(l.b,n,d);central.push(c.b,n);offset+=30+n.length+d.length;centralSize+=46+n.length;}
  const e=header(22),count=Object.keys(files).length;e.u32(0,0x06054b50);e.u16(8,count);e.u16(10,count);e.u32(12,centralSize);e.u32(16,offset);return [...parts,...central,e.b];
 }
-function exportMatchBundle(){if(storageBusy||matchActive()||resultsPending()||state.startTime===null||state.endTime===null)return;try{const csv=exportCSV(false,true),weather=wxExport([state],true);if(typeof csv!=="string"||typeof weather!=="string")throw Error("Export data unavailable");const blob=new Blob(matchZipParts({"Match.csv":csv,"Weather.csv":weather,"Match_Data.json":JSON.stringify(state,null,2),"README.txt":"ProMatchClicker DEV R39 match analysis export. Times are UTC ISO timestamps or Unix milliseconds in JSON. Catch weights are estimates unless confirmed. Weather forecasts are not measured observations. Missing weather values are blank. External Elitech logs and audio transcripts are not included. This is not a full app backup."}),{type:"application/zip"});const url=URL.createObjectURL(blob),link=document.createElement("a");link.href=url;link.download="ProMatchClicker_DEV_Match_"+new Date(state.startTime).toISOString().replace(/[:.]/g,"-")+".zip";document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}catch(e){alert("Match export failed: "+e.message);}}
+function exportMatchBundle(){if(storageBusy||matchActive()||resultsPending()||state.startTime===null||state.endTime===null)return;try{const csv=exportCSV(false,true),weather=wxExport([state],true);if(typeof csv!=="string"||typeof weather!=="string")throw Error("Export data unavailable");const blob=new Blob(matchZipParts({"Match.csv":csv,"Weather.csv":weather,"Match_Data.json":JSON.stringify(state,null,2),"README.txt":"ProMatchClicker DEV R40 match analysis export. Times are UTC ISO timestamps or Unix milliseconds in JSON. Catch weights are estimates unless confirmed. Weather forecasts are not measured observations. Missing weather values are blank. External Elitech logs and audio transcripts are not included. This is not a full app backup."}),{type:"application/zip"});const url=URL.createObjectURL(blob),link=document.createElement("a");link.href=url;link.download="ProMatchClicker_DEV_Match_"+new Date(state.startTime).toISOString().replace(/[:.]/g,"-")+".zip";document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}catch(e){alert("Match export failed: "+e.message);}}
 function exportCSV(emergency = false, returnText = false) {
     emergency = emergency === true;
     if (storageBusy || (resultsPending()||matchActive()) && !(emergency && localSaveFailed)) return;
@@ -2081,7 +2085,7 @@ async function createFullBackup(settingsOnly=false) {
         if(!fishingDB)await openFishingDB();
         const stores=settingsOnly?{matches:[],settings:[],exportQueue:[]}:await readBackupStores();
         if(!settingsOnly&&state.endTime!==null){const snapshot=archiveState(state),i=stores.matches.findIndex(m=>m.matchId===snapshot.matchId);if(i>=0&&resultsPending(stores.matches[i])&&snapshot.results?.status==="confirmed"){const {results:oldResults,...oldData}=stores.matches[i],{results:newResults,...newData}=snapshot;if(sameArchive(oldData,newData))stores.matches[i]=snapshot;}}
-        const backup=validateBackup({format:"ProMatchClickerBackup",version:1,appVersion:"0.2.5 DEV R39",backupType:settingsOnly?"settings":"full",devicePreferences:{tickEnabled,autoReturnSeconds},generatedAt:Date.now(),
+        const backup=validateBackup({format:"ProMatchClickerBackup",version:1,appVersion:"0.2.5 DEV R40",backupType:settingsOnly?"settings":"full",devicePreferences:{tickEnabled,autoReturnSeconds},generatedAt:Date.now(),
             currentState:settingsOnly?newMatch():state,draft:settingsOnly?null:preparedMatch,savedLocations,savedMethods,preferences:settingsOnly?{...preferences,rodSetup:emptyRodSetup()}:preferences,...stores});
         const content=JSON.stringify(backup);
         const raw=new Blob([content],{type:"application/json"});
@@ -2155,6 +2159,7 @@ $("net-count-save").addEventListener("click",saveNetCountDraft);
 $("net-count-cancel").addEventListener("click",()=>$("net-count-dialog").close());
 $("net-count-dialog").addEventListener("close",()=>{netCountDraft=null;});
 $("recast-button").addEventListener("click",recordRecast);
+$("feeder-drag-button").addEventListener("click",recordFeederDrag);
 $("add-method-setup").addEventListener("click",()=>addCustomMethod("setup"));
 for(const key of ["hookBaits","feedBaits"])$("add-"+key).addEventListener("click",()=>addCustomBait(key));
 $("add-method-settings").addEventListener("click",()=>addCustomMethod("settings"));
