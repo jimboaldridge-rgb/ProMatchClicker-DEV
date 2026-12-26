@@ -725,3 +725,5 @@ label.prediction-row{display:grid;grid-template-columns:minmax(0,1fr) 65px 16px;
 #match-forecast-dialog #match-forecast-close{margin-top:8px}
 
 .history-exports{display:grid;gap:8px;margin:8px 0}.history-exports button{width:100%;margin:0}#export-weather[hidden]{display:none!important}
+
+#setup-heading:focus,#setup-weather-title:focus{outline:none}.setup-weather-tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px}.setup-weather-tabs button{width:100%;margin:0}.setup-weather-tabs button[aria-pressed="true"]{background:#2563a0;color:white}#setup-weather-dialog svg{width:100%;height:auto;display:block;background:#101820;border-radius:8px}#setup-start-time{font-size:16px;box-sizing:border-box;max-width:100%}
