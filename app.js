@@ -183,20 +183,21 @@ function weatherIndication(pressure,water,p=preferences){
 /* R21: absent results on legacy completed matches remain legacy, not pending. */
 function resultsPending(m=state){return m?.endTime!=null&&m.results?.status==="pending";}
 function validResultOz(v){return Number.isSafeInteger(v)&&v>=0;}
+function validMatchRating(v){return v===undefined||v===null||Number.isInteger(v)&&v>=1&&v<=10;}
 function validResults(m){
     const r=m.results;
     if(r===undefined)return true;
-    if(!r||m.endTime==null||m.startTime==null)return false;
+    if(!r||m.endTime==null||m.startTime==null||!validMatchRating(r.rating))return false;
     if(r.report!==undefined&&(!r.report||!["notes","draft"].every(k=>typeof r.report[k]==="string"&&r.report[k].length<=20000)))return false;
     if(r.status==="pending")return Object.keys(r).every(k=>k==="status"||k==="report");
     return r.status==="confirmed"&&validTime(r.confirmedAt)&&r.confirmedAt>=m.endTime&&validResultOz(r.ownOz)&&
         (r.position===null||Number.isSafeInteger(r.position)&&r.position>=1)&&Array.isArray(r.topOz)&&r.topOz.length===3&&
         r.topOz.every(v=>v===null||validResultOz(v))&&(!(r.position>=1&&r.position<=3)||r.topOz[r.position-1]===r.ownOz);
 }
-const RESULT_CSV_COLUMNS=["Results_Status","Confirmed_Weight_lb","Confirmed_Weight_oz","Final_Position","First_Place_Weight_lb","First_Place_Weight_oz","Second_Place_Weight_lb","Second_Place_Weight_oz","Third_Place_Weight_lb","Third_Place_Weight_oz","Results_Confirmed_At","Match_Report_Notes","Match_Report_Draft"];
+const RESULT_CSV_COLUMNS=["Results_Status","Confirmed_Weight_lb","Confirmed_Weight_oz","Final_Position","First_Place_Weight_lb","First_Place_Weight_oz","Second_Place_Weight_lb","Second_Place_Weight_oz","Third_Place_Weight_lb","Third_Place_Weight_oz","Results_Confirmed_At","Match_Report_Notes","Match_Report_Draft","Match_Satisfaction_Rating"];
 function resultCSV(m){
     const r=m.results,weight=v=>v==null?["",""]:[v/16,v];
-    return [...(r?.status==="confirmed"?["confirmed",...weight(r.ownOz),r.position??"",...r.topOz.flatMap(weight),new Date(r.confirmedAt).toISOString()]:[r?.status??(m.endTime!=null?"legacy":""),...Array(10).fill("")]),csvText(r?.report?.notes),csvText(r?.report?.draft)];
+    return [...(r?.status==="confirmed"?["confirmed",...weight(r.ownOz),r.position??"",...r.topOz.flatMap(weight),new Date(r.confirmedAt).toISOString()]:[r?.status??(m.endTime!=null?"legacy":""),...Array(10).fill("")]),csvText(r?.report?.notes),csvText(r?.report?.draft),r?.rating??""];
 }
 function newMatch() {
     return {
@@ -1506,6 +1507,7 @@ function renderResultLink(){
 }
 function openMatchResults(){
     if(!resultsPending()||storageBusy||loadFailed||startupRecoveryPending)return;
+    for(const input of $("result-rating").querySelectorAll("input"))input.checked=false;
     resultLinked=-1;resultManualWeights=[["",""],["",""],["",""]];
     for(const k of RESULT_KEYS)for(const u of ["lb","oz"])$("result-"+k+"-"+u).value="";
     $("result-position").value="";$("result-other-position").value="";$("result-error").textContent="";
@@ -1523,6 +1525,7 @@ async function confirmMatchResults(){
         if($("result-position").value==="other"&&(position===null||position<4))throw Error("Enter a finishing position of 4 or lower in the rankings.");
         result=buildResults(own,position,RESULT_KEYS.slice(1).map((k,i)=>position===i+1?own:read(k)),Date.now());
         result.report=readMatchReport();
+        const rating=$("result-rating").querySelector("input:checked");result.rating=rating?Number(rating.value):null;
         if(!validResults({...state,results:result}))throw Error("Invalid match results.");
     }catch(e){$("result-error").textContent=e.message;return;}
     setStorageBusy(true);
@@ -1540,7 +1543,7 @@ function matchZipParts(files){
  for(const [name,content] of Object.entries(files)){const n=enc.encode(name),d=enc.encode(content),sum=crc(d),l=header(30),c=header(46);l.u32(0,0x04034b50);l.u16(4,20);l.u16(6,0x800);l.u16(12,33);l.u32(14,sum);l.u32(18,d.length);l.u32(22,d.length);l.u16(26,n.length);c.u32(0,0x02014b50);c.u16(4,20);c.u16(6,20);c.u16(8,0x800);c.u16(14,33);c.u32(16,sum);c.u32(20,d.length);c.u32(24,d.length);c.u16(28,n.length);c.u32(42,offset);parts.push(l.b,n,d);central.push(c.b,n);offset+=30+n.length+d.length;centralSize+=46+n.length;}
  const e=header(22),count=Object.keys(files).length;e.u32(0,0x06054b50);e.u16(8,count);e.u16(10,count);e.u32(12,centralSize);e.u32(16,offset);return [...parts,...central,e.b];
 }
-function exportMatchBundle(){if(storageBusy||matchActive()||resultsPending()||state.startTime===null||state.endTime===null)return;try{const csv=exportCSV(false,true),weather=wxExport([state],true);if(typeof csv!=="string"||typeof weather!=="string")throw Error("Export data unavailable");const blob=new Blob(matchZipParts({"Match.csv":csv,"Weather.csv":weather,"Match_Data.json":JSON.stringify(state,null,2),"README.txt":"ProMatchClicker DEV R41 match analysis export. Times are UTC ISO timestamps or Unix milliseconds in JSON. Catch weights are estimates unless confirmed. Weather forecasts are not measured observations. Missing weather values are blank. External Elitech logs and audio transcripts are not included. This is not a full app backup."}),{type:"application/zip"});const url=URL.createObjectURL(blob),link=document.createElement("a");link.href=url;link.download="ProMatchClicker_DEV_Match_"+new Date(state.startTime).toISOString().replace(/[:.]/g,"-")+".zip";document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}catch(e){alert("Match export failed: "+e.message);}}
+function exportMatchBundle(){if(storageBusy||matchActive()||resultsPending()||state.startTime===null||state.endTime===null)return;try{const csv=exportCSV(false,true),weather=wxExport([state],true);if(typeof csv!=="string"||typeof weather!=="string")throw Error("Export data unavailable");const blob=new Blob(matchZipParts({"Match.csv":csv,"Weather.csv":weather,"Match_Data.json":JSON.stringify(state,null,2),"README.txt":"ProMatchClicker DEV R42 match analysis export. Times are UTC ISO timestamps or Unix milliseconds in JSON. Catch weights are estimates unless confirmed. Weather forecasts are not measured observations. Missing weather values are blank. External Elitech logs and audio transcripts are not included. This is not a full app backup."}),{type:"application/zip"});const url=URL.createObjectURL(blob),link=document.createElement("a");link.href=url;link.download="ProMatchClicker_DEV_Match_"+new Date(state.startTime).toISOString().replace(/[:.]/g,"-")+".zip";document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}catch(e){alert("Match export failed: "+e.message);}}
 function exportCSV(emergency = false, returnText = false) {
     emergency = emergency === true;
     if (storageBusy || (resultsPending()||matchActive()) && !(emergency && localSaveFailed)) return;
@@ -2085,7 +2088,7 @@ async function createFullBackup(settingsOnly=false) {
         if(!fishingDB)await openFishingDB();
         const stores=settingsOnly?{matches:[],settings:[],exportQueue:[]}:await readBackupStores();
         if(!settingsOnly&&state.endTime!==null){const snapshot=archiveState(state),i=stores.matches.findIndex(m=>m.matchId===snapshot.matchId);if(i>=0&&resultsPending(stores.matches[i])&&snapshot.results?.status==="confirmed"){const {results:oldResults,...oldData}=stores.matches[i],{results:newResults,...newData}=snapshot;if(sameArchive(oldData,newData))stores.matches[i]=snapshot;}}
-        const backup=validateBackup({format:"ProMatchClickerBackup",version:1,appVersion:"0.2.5 DEV R41",backupType:settingsOnly?"settings":"full",devicePreferences:{tickEnabled,autoReturnSeconds},generatedAt:Date.now(),
+        const backup=validateBackup({format:"ProMatchClickerBackup",version:1,appVersion:"0.2.5 DEV R42",backupType:settingsOnly?"settings":"full",devicePreferences:{tickEnabled,autoReturnSeconds},generatedAt:Date.now(),
             currentState:settingsOnly?newMatch():state,draft:settingsOnly?null:preparedMatch,savedLocations,savedMethods,preferences:settingsOnly?{...preferences,rodSetup:emptyRodSetup()}:preferences,...stores});
         const content=JSON.stringify(backup);
         const raw=new Blob([content],{type:"application/json"});
