@@ -354,7 +354,36 @@ function latestVenueBaits(matches,venue,lake){
     const p=latest.matchSetup;
     return {hookBaits:validBaitList(p.hookBaits)?p.hookBaits:[],feedBaits:validBaitList(p.feedBaits)?p.feedBaits:[],methods:validMethods(p.methods)?p.methods:[],startTime:latest.startTime};
 }
+function recalledVenueWeights(matches,venue,lake){
+    const unique=new Map();
+    for(const m of matches)if(m?.results?.status==="confirmed"&&validTime(m.startTime)&&["competition","practice"].includes(m.matchSetup?.type)&&typeof m.matchSetup.venue==="string"&&locationKey(m.matchSetup.venue)===locationKey(venue)&&Array.isArray(m.carp)&&Array.isArray(m.silver)&&m.results.ownOz>0)unique.set(m.startTime,m);
+    const all=[...unique.values()].sort((a,b)=>b.startTime-a.startTime).filter(m=>weightCorrection(m,m.results.ownOz).factor>0);
+    const exact=all.filter(m=>typeof m.matchSetup.lake==="string"&&locationKey(m.matchSetup.lake)===locationKey(lake));
+    const chosen=(exact.length?exact:all).slice(0,5);
+    const out={count:chosen.length,scope:exact.length?"lake":"venue"};
+    for(const key of ["carp","silver"]){
+        let sum=0,n=0;
+        for(const m of chosen){const c=weightCorrection(m,m.results.ownOz),v=key==="carp"?c.correctedCarpAverageOz:c.correctedSilverAverageOz;if(v!==null&&Number.isFinite(v)&&v>0){sum+=v*m[key].length;n+=m[key].length;}}
+        out[key]=n?Math.max(1,Math.min(1600,Math.round(sum/n))):null;
+    }
+    return out;
+}
+let weightRecallGeneration=0;
+async function recallVenueWeights(){
+    const generation=++weightRecallGeneration,venue=readLocationChoice("venue"),lake=readLocationChoice("lake");
+    const status=$("weight-recall-status");status.textContent="";
+    if(!venue||!lake&&lakesForVenue(venue).length)return;
+    setSetupValue("carp",preferences.carpOz);setSetupValue("silver",preferences.silverOz);
+    try{
+        const matches=await getAllMatchesFromDB();if(state.endTime!==null)matches.push(state);
+        if(generation!==weightRecallGeneration||!$("setup-dialog").open||venue!==readLocationChoice("venue")||lake!==readLocationChoice("lake"))return;
+        const w=recalledVenueWeights(matches,venue,lake);
+        for(const key of ["carp","silver"])if(w[key]!==null)setSetupValue(key,w[key]);
+        status.textContent=w.count?"Average weights recalled from "+w.count+" confirmed "+w.scope+" match(es). Edit as needed.":"No qualifying weight history; using defaults.";
+    }catch{if(generation===weightRecallGeneration)status.textContent="Weight history unavailable; using defaults.";}
+}
 async function recallVenueBaits(){
+    recallVenueWeights();
     const generation=++baitRecallGeneration,venue=readLocationChoice("venue"),lake=readLocationChoice("lake");
     for(const key of ["hookBaits","feedBaits","methods"])renderBaitChoices(key,[]);
     const status=$("bait-recall-status");
@@ -739,6 +768,7 @@ function setSetupValue(key,value) {
     }
 }
 function adjustSetupValue(key,direction,multiplier=1) {
+    if(key==="carp"||key==="silver"){++weightRecallGeneration;$("weight-recall-status").textContent="Average weights adjusted manually."; }
     const config=setupConfig(key),raw=$("setup-"+key).value;
     if(key==="duration"){const next=nextDuration(Number(raw),direction,$("setup-type").value==="test");if(Number.isSafeInteger(next*60000))setSetupValue(key,next);return;}
     const next=raw===""||key==="peg"&&!Number.isSafeInteger(Number(raw))?config.initial:key==="duration"||key==="peg"||key==="keepnet-limit"?Number(raw)+direction*config.step*multiplier:Math.round((Number(raw)+direction*config.step)*10)/10;
@@ -1568,7 +1598,7 @@ function matchZipParts(files){
  for(const [name,content] of Object.entries(files)){const n=enc.encode(name),d=enc.encode(content),sum=crc(d),l=header(30),c=header(46);l.u32(0,0x04034b50);l.u16(4,20);l.u16(6,0x800);l.u16(12,33);l.u32(14,sum);l.u32(18,d.length);l.u32(22,d.length);l.u16(26,n.length);c.u32(0,0x02014b50);c.u16(4,20);c.u16(6,20);c.u16(8,0x800);c.u16(14,33);c.u32(16,sum);c.u32(20,d.length);c.u32(24,d.length);c.u16(28,n.length);c.u32(42,offset);parts.push(l.b,n,d);central.push(c.b,n);offset+=30+n.length+d.length;centralSize+=46+n.length;}
  const e=header(22),count=Object.keys(files).length;e.u32(0,0x06054b50);e.u16(8,count);e.u16(10,count);e.u32(12,centralSize);e.u32(16,offset);return [...parts,...central,e.b];
 }
-function exportMatchBundle(){if(storageBusy||matchActive()||resultsPending()||state.startTime===null||state.endTime===null)return;try{const csv=exportCSV(false,true),weather=wxExport([state],true);if(typeof csv!=="string"||typeof weather!=="string")throw Error("Export data unavailable");const blob=new Blob(matchZipParts({"Match.csv":csv,"Weather.csv":weather,"Match_Data.json":JSON.stringify(state,null,2),"README.txt":"ProMatchClicker DEV R45 match analysis export. Times are UTC ISO timestamps or Unix milliseconds in JSON. Catch weights are estimates unless confirmed. Weather forecasts are not measured observations. Missing weather values are blank. External Elitech logs and audio transcripts are not included. This is not a full app backup."}),{type:"application/zip"});const url=URL.createObjectURL(blob),link=document.createElement("a");link.href=url;link.download="ProMatchClicker_DEV_Match_"+new Date(state.startTime).toISOString().replace(/[:.]/g,"-")+".zip";document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}catch(e){alert("Match export failed: "+e.message);}}
+function exportMatchBundle(){if(storageBusy||matchActive()||resultsPending()||state.startTime===null||state.endTime===null)return;try{const csv=exportCSV(false,true),weather=wxExport([state],true);if(typeof csv!=="string"||typeof weather!=="string")throw Error("Export data unavailable");const blob=new Blob(matchZipParts({"Match.csv":csv,"Weather.csv":weather,"Match_Data.json":JSON.stringify(state,null,2),"README.txt":"ProMatchClicker DEV R46 match analysis export. Times are UTC ISO timestamps or Unix milliseconds in JSON. Catch weights are estimates unless confirmed. Weather forecasts are not measured observations. Missing weather values are blank. External Elitech logs and audio transcripts are not included. This is not a full app backup."}),{type:"application/zip"});const url=URL.createObjectURL(blob),link=document.createElement("a");link.href=url;link.download="ProMatchClicker_DEV_Match_"+new Date(state.startTime).toISOString().replace(/[:.]/g,"-")+".zip";document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}catch(e){alert("Match export failed: "+e.message);}}
 function exportCSV(emergency = false, returnText = false) {
     emergency = emergency === true;
     if (storageBusy || (resultsPending()||matchActive()) && !(emergency && localSaveFailed)) return;
@@ -2113,7 +2143,7 @@ async function createFullBackup(settingsOnly=false) {
         if(!fishingDB)await openFishingDB();
         const stores=settingsOnly?{matches:[],settings:[],exportQueue:[]}:await readBackupStores();
         if(!settingsOnly&&state.endTime!==null){const snapshot=archiveState(state),i=stores.matches.findIndex(m=>m.matchId===snapshot.matchId);if(i>=0&&resultsPending(stores.matches[i])&&snapshot.results?.status==="confirmed"){const {results:oldResults,...oldData}=stores.matches[i],{results:newResults,...newData}=snapshot;if(sameArchive(oldData,newData))stores.matches[i]=snapshot;}}
-        const backup=validateBackup({format:"ProMatchClickerBackup",version:1,appVersion:"0.2.5 DEV R45",backupType:settingsOnly?"settings":"full",devicePreferences:{tickEnabled,autoReturnSeconds},generatedAt:Date.now(),
+        const backup=validateBackup({format:"ProMatchClickerBackup",version:1,appVersion:"0.2.5 DEV R46",backupType:settingsOnly?"settings":"full",devicePreferences:{tickEnabled,autoReturnSeconds},generatedAt:Date.now(),
             currentState:settingsOnly?newMatch():state,draft:settingsOnly?null:preparedMatch,savedLocations,savedMethods,preferences:settingsOnly?{...preferences,rodSetup:emptyRodSetup()}:preferences,...stores});
         const content=JSON.stringify(backup);
         const raw=new Blob([content],{type:"application/json"});
@@ -2240,7 +2270,7 @@ function openSetup() {
     renderBaitChoices("feedBaits",p.feedBaits??[]);
     renderBaitChoices("methods",p.methods??[]);
     $("new-method-setup").value="";$("new-hookBaits").value="";$("new-feedBaits").value="";
-    ++baitRecallGeneration;$("bait-recall-status").textContent="";
+    ++baitRecallGeneration;++weightRecallGeneration;$("bait-recall-status").textContent="";$("weight-recall-status").textContent="";
     $("setup-dialog").showModal();
     $("setup-heading").focus({preventScroll:true});$("setup-dialog").scrollTop=0;
     wxSetupChanged();
@@ -2269,7 +2299,7 @@ for(const key of ["hookBaits","feedBaits","methods"]){
         if(event.target.closest(".bait-choice")){++baitRecallGeneration;$("bait-recall-status").textContent="Tactics selected manually.";}
     });
 }
-$("setup-dialog").addEventListener("close",()=>{++baitRecallGeneration;});
+$("setup-dialog").addEventListener("close",()=>{++baitRecallGeneration;++weightRecallGeneration;});
 $("cancel-setup").addEventListener("click",()=>$("setup-dialog").close());
 $("edit-setup").addEventListener("click",openSetup);
 $("settings-button").addEventListener("click",()=>{renderMethodLibrary();renderPreferences();$("new-method-settings").value="";$("settings-dialog").showModal();});
