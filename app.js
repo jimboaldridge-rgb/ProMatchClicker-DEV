@@ -194,10 +194,15 @@ function validResults(m){
         (r.position===null||Number.isSafeInteger(r.position)&&r.position>=1)&&Array.isArray(r.topOz)&&r.topOz.length===3&&
         r.topOz.every(v=>v===null||validResultOz(v))&&(!(r.position>=1&&r.position<=3)||r.topOz[r.position-1]===r.ownOz);
 }
-const RESULT_CSV_COLUMNS=["Results_Status","Confirmed_Weight_lb","Confirmed_Weight_oz","Final_Position","First_Place_Weight_lb","First_Place_Weight_oz","Second_Place_Weight_lb","Second_Place_Weight_oz","Third_Place_Weight_lb","Third_Place_Weight_oz","Results_Confirmed_At","Match_Report_Notes","Match_Report_Draft","Match_Satisfaction_Rating"];
+const RESULT_CSV_COLUMNS=["Results_Status","Confirmed_Weight_lb","Confirmed_Weight_oz","Final_Position","First_Place_Weight_lb","First_Place_Weight_oz","Second_Place_Weight_lb","Second_Place_Weight_oz","Third_Place_Weight_lb","Third_Place_Weight_oz","Results_Confirmed_At","Match_Report_Notes","Match_Report_Draft","Match_Satisfaction_Rating","Estimated_Total_oz","Weight_Correction_Factor","Actual_Overall_Average_oz","Original_Carp_Average_oz","Original_Silver_Average_oz","Corrected_Carp_Average_oz","Corrected_Silver_Average_oz"];
+function correctionCSV(m){
+    if(m.results?.status!=="confirmed")return Array(7).fill("");
+    const c=weightCorrection(m,m.results.ownOz);
+    return [c.estimatedOz,c.factor,c.overallAverageOz,c.carpAverageOz,c.silverAverageOz,c.correctedCarpAverageOz,c.correctedSilverAverageOz].map(v=>v??"");
+}
 function resultCSV(m){
     const r=m.results,weight=v=>v==null?["",""]:[v/16,v];
-    return [...(r?.status==="confirmed"?["confirmed",...weight(r.ownOz),r.position??"",...r.topOz.flatMap(weight),new Date(r.confirmedAt).toISOString()]:[r?.status??(m.endTime!=null?"legacy":""),...Array(10).fill("")]),csvText(r?.report?.notes),csvText(r?.report?.draft),r?.rating??""];
+    return [...(r?.status==="confirmed"?["confirmed",...weight(r.ownOz),r.position??"",...r.topOz.flatMap(weight),new Date(r.confirmedAt).toISOString()]:[r?.status??(m.endTime!=null?"legacy":""),...Array(10).fill("")]),csvText(r?.report?.notes),csvText(r?.report?.draft),r?.rating??"",...correctionCSV(m)];
 }
 function newMatch() {
     return {
@@ -1487,10 +1492,29 @@ function resultPosition(raw){
 function buildResults(ownOz,position,topOz,confirmedAt){
     return {status:"confirmed",ownOz,position,topOz:topOz.map((v,i)=>position===i+1?ownOz:v),confirmedAt};
 }
+function weightCorrection(m,ownOz){
+    const count=m.carp.length+m.silver.length;
+    const sum=a=>a.reduce((n,f)=>n+f.weightOz,0);
+    const carpOz=sum(m.carp),silverOz=sum(m.silver),estimatedOz=carpOz+silverOz;
+    const factor=estimatedOz>0?ownOz/estimatedOz:null;
+    const average=(oz,n)=>n?oz/n:null;
+    const carpAverageOz=average(carpOz,m.carp.length),silverAverageOz=average(silverOz,m.silver.length);
+    const corrected=v=>v===null||factor===null?null:v*factor;
+    return {estimatedOz,ownOz,count,factor,overallAverageOz:average(ownOz,count),carpAverageOz,silverAverageOz,correctedCarpAverageOz:corrected(carpAverageOz),correctedSilverAverageOz:corrected(silverAverageOz)};
+}
+function renderWeightCorrection(){
+    const el=$("result-correction");el.textContent="";
+    let own;try{own=readResultWeight($("result-own-lb").value,$("result-own-oz").value);}catch{return;}
+    if(own===null)return;
+    const c=weightCorrection(state,own);
+    const fmt=v=>{if(v===null)return "N/A";const oz=Math.round(v*100)/100;return Math.floor(oz/16)+" lb "+Number((oz%16).toFixed(2))+" oz";};
+    el.textContent="Confirmed weight: "+fmt(own)+" | Overall average: "+fmt(c.overallAverageOz)+" | Correction: "+(c.factor===null?"N/A":((c.factor-1)*100).toFixed(2)+"%")+" | Carp/F1s: "+fmt(c.carpAverageOz)+" → "+fmt(c.correctedCarpAverageOz)+" | Silverfish: "+fmt(c.silverAverageOz)+" → "+fmt(c.correctedSilverAverageOz)+". Category averages are proportional estimates.";
+}
 const RESULT_KEYS=["own","first","second","third"];
 let resultManualWeights=[["",""],["",""],["",""]],resultLinked=-1;
 function selectedResultPosition(){const v=$("result-position").value;return resultPosition(v==="other"?$("result-other-position").value:v);}
 function renderResultLink(){
+    renderWeightCorrection();
     $("result-other-position-label").hidden=$("result-position").value!=="other";
     let position=null;try{position=selectedResultPosition();}catch{}
     const next=position>=1&&position<=3?position-1:-1;
@@ -1525,6 +1549,7 @@ async function confirmMatchResults(){
         if($("result-position").value==="other"&&(position===null||position<4))throw Error("Enter a finishing position of 4 or lower in the rankings.");
         result=buildResults(own,position,RESULT_KEYS.slice(1).map((k,i)=>position===i+1?own:read(k)),Date.now());
         result.report=readMatchReport();
+        result.weightCorrection=weightCorrection(state,own);
         const rating=$("result-rating").querySelector("input:checked");result.rating=rating?Number(rating.value):null;
         if(!validResults({...state,results:result}))throw Error("Invalid match results.");
     }catch(e){$("result-error").textContent=e.message;return;}
@@ -1543,7 +1568,7 @@ function matchZipParts(files){
  for(const [name,content] of Object.entries(files)){const n=enc.encode(name),d=enc.encode(content),sum=crc(d),l=header(30),c=header(46);l.u32(0,0x04034b50);l.u16(4,20);l.u16(6,0x800);l.u16(12,33);l.u32(14,sum);l.u32(18,d.length);l.u32(22,d.length);l.u16(26,n.length);c.u32(0,0x02014b50);c.u16(4,20);c.u16(6,20);c.u16(8,0x800);c.u16(14,33);c.u32(16,sum);c.u32(20,d.length);c.u32(24,d.length);c.u16(28,n.length);c.u32(42,offset);parts.push(l.b,n,d);central.push(c.b,n);offset+=30+n.length+d.length;centralSize+=46+n.length;}
  const e=header(22),count=Object.keys(files).length;e.u32(0,0x06054b50);e.u16(8,count);e.u16(10,count);e.u32(12,centralSize);e.u32(16,offset);return [...parts,...central,e.b];
 }
-function exportMatchBundle(){if(storageBusy||matchActive()||resultsPending()||state.startTime===null||state.endTime===null)return;try{const csv=exportCSV(false,true),weather=wxExport([state],true);if(typeof csv!=="string"||typeof weather!=="string")throw Error("Export data unavailable");const blob=new Blob(matchZipParts({"Match.csv":csv,"Weather.csv":weather,"Match_Data.json":JSON.stringify(state,null,2),"README.txt":"ProMatchClicker DEV R44 match analysis export. Times are UTC ISO timestamps or Unix milliseconds in JSON. Catch weights are estimates unless confirmed. Weather forecasts are not measured observations. Missing weather values are blank. External Elitech logs and audio transcripts are not included. This is not a full app backup."}),{type:"application/zip"});const url=URL.createObjectURL(blob),link=document.createElement("a");link.href=url;link.download="ProMatchClicker_DEV_Match_"+new Date(state.startTime).toISOString().replace(/[:.]/g,"-")+".zip";document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}catch(e){alert("Match export failed: "+e.message);}}
+function exportMatchBundle(){if(storageBusy||matchActive()||resultsPending()||state.startTime===null||state.endTime===null)return;try{const csv=exportCSV(false,true),weather=wxExport([state],true);if(typeof csv!=="string"||typeof weather!=="string")throw Error("Export data unavailable");const blob=new Blob(matchZipParts({"Match.csv":csv,"Weather.csv":weather,"Match_Data.json":JSON.stringify(state,null,2),"README.txt":"ProMatchClicker DEV R45 match analysis export. Times are UTC ISO timestamps or Unix milliseconds in JSON. Catch weights are estimates unless confirmed. Weather forecasts are not measured observations. Missing weather values are blank. External Elitech logs and audio transcripts are not included. This is not a full app backup."}),{type:"application/zip"});const url=URL.createObjectURL(blob),link=document.createElement("a");link.href=url;link.download="ProMatchClicker_DEV_Match_"+new Date(state.startTime).toISOString().replace(/[:.]/g,"-")+".zip";document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}catch(e){alert("Match export failed: "+e.message);}}
 function exportCSV(emergency = false, returnText = false) {
     emergency = emergency === true;
     if (storageBusy || (resultsPending()||matchActive()) && !(emergency && localSaveFailed)) return;
@@ -2088,7 +2113,7 @@ async function createFullBackup(settingsOnly=false) {
         if(!fishingDB)await openFishingDB();
         const stores=settingsOnly?{matches:[],settings:[],exportQueue:[]}:await readBackupStores();
         if(!settingsOnly&&state.endTime!==null){const snapshot=archiveState(state),i=stores.matches.findIndex(m=>m.matchId===snapshot.matchId);if(i>=0&&resultsPending(stores.matches[i])&&snapshot.results?.status==="confirmed"){const {results:oldResults,...oldData}=stores.matches[i],{results:newResults,...newData}=snapshot;if(sameArchive(oldData,newData))stores.matches[i]=snapshot;}}
-        const backup=validateBackup({format:"ProMatchClickerBackup",version:1,appVersion:"0.2.5 DEV R44",backupType:settingsOnly?"settings":"full",devicePreferences:{tickEnabled,autoReturnSeconds},generatedAt:Date.now(),
+        const backup=validateBackup({format:"ProMatchClickerBackup",version:1,appVersion:"0.2.5 DEV R45",backupType:settingsOnly?"settings":"full",devicePreferences:{tickEnabled,autoReturnSeconds},generatedAt:Date.now(),
             currentState:settingsOnly?newMatch():state,draft:settingsOnly?null:preparedMatch,savedLocations,savedMethods,preferences:settingsOnly?{...preferences,rodSetup:emptyRodSetup()}:preferences,...stores});
         const content=JSON.stringify(backup);
         const raw=new Blob([content],{type:"application/json"});
