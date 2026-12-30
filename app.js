@@ -1610,7 +1610,7 @@ function matchZipParts(files){
  for(const [name,content] of Object.entries(files)){const n=enc.encode(name),d=enc.encode(content),sum=crc(d),l=header(30),c=header(46);l.u32(0,0x04034b50);l.u16(4,20);l.u16(6,0x800);l.u16(12,33);l.u32(14,sum);l.u32(18,d.length);l.u32(22,d.length);l.u16(26,n.length);c.u32(0,0x02014b50);c.u16(4,20);c.u16(6,20);c.u16(8,0x800);c.u16(14,33);c.u32(16,sum);c.u32(20,d.length);c.u32(24,d.length);c.u16(28,n.length);c.u32(42,offset);parts.push(l.b,n,d);central.push(c.b,n);offset+=30+n.length+d.length;centralSize+=46+n.length;}
  const e=header(22),count=Object.keys(files).length;e.u32(0,0x06054b50);e.u16(8,count);e.u16(10,count);e.u32(12,centralSize);e.u32(16,offset);return [...parts,...central,e.b];
 }
-function exportMatchBundle(){if(storageBusy||matchActive()||resultsPending()||state.startTime===null||state.endTime===null)return;try{const csv=exportCSV(false,true),weather=wxExport([state],true);if(typeof csv!=="string"||typeof weather!=="string")throw Error("Export data unavailable");const blob=new Blob(matchZipParts({"Match.csv":csv,"Weather.csv":weather,"Match_Data.json":JSON.stringify(state,null,2),"README.txt":"ProMatchClicker DEV R49 match analysis export. Times are UTC ISO timestamps or Unix milliseconds in JSON. Catch weights are estimates unless confirmed. Weather forecasts are not measured observations. Missing weather values are blank. External Elitech logs and audio transcripts are not included. This is not a full app backup."}),{type:"application/zip"});const url=URL.createObjectURL(blob),link=document.createElement("a");link.href=url;link.download="ProMatchClicker_DEV_Match_"+new Date(state.startTime).toISOString().replace(/[:.]/g,"-")+".zip";document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}catch(e){alert("Match export failed: "+e.message);}}
+function exportMatchBundle(){if(storageBusy||matchActive()||resultsPending()||state.startTime===null||state.endTime===null)return;try{const csv=exportCSV(false,true),weather=wxExport([state],true);if(typeof csv!=="string"||typeof weather!=="string")throw Error("Export data unavailable");const blob=new Blob(matchZipParts({"Match.csv":csv,"Weather.csv":weather,"Match_Data.json":JSON.stringify(state,null,2),"README.txt":"ProMatchClicker DEV R50 match analysis export. Times are UTC ISO timestamps or Unix milliseconds in JSON. Catch weights are estimates unless confirmed. Weather forecasts are not measured observations. Missing weather values are blank. External Elitech logs and audio transcripts are not included. This is not a full app backup."}),{type:"application/zip"});const url=URL.createObjectURL(blob),link=document.createElement("a");link.href=url;link.download="ProMatchClicker_DEV_Match_"+new Date(state.startTime).toISOString().replace(/[:.]/g,"-")+".zip";document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}catch(e){alert("Match export failed: "+e.message);}}
 function exportCSV(emergency = false, returnText = false) {
     emergency = emergency === true;
     if (storageBusy || (resultsPending()||matchActive()) && !(emergency && localSaveFailed)) return;
@@ -2155,7 +2155,7 @@ async function createFullBackup(settingsOnly=false) {
         if(!fishingDB)await openFishingDB();
         const stores=settingsOnly?{matches:[],settings:[],exportQueue:[]}:await readBackupStores();
         if(!settingsOnly&&state.endTime!==null){const snapshot=archiveState(state),i=stores.matches.findIndex(m=>m.matchId===snapshot.matchId);if(i>=0&&resultsPending(stores.matches[i])&&snapshot.results?.status==="confirmed"){const {results:oldResults,...oldData}=stores.matches[i],{results:newResults,...newData}=snapshot;if(sameArchive(oldData,newData))stores.matches[i]=snapshot;}}
-        const backup=validateBackup({format:"ProMatchClickerBackup",version:1,appVersion:"0.2.5 DEV R49",backupType:settingsOnly?"settings":"full",devicePreferences:{tickEnabled,autoReturnSeconds},generatedAt:Date.now(),
+        const backup=validateBackup({format:"ProMatchClickerBackup",version:1,appVersion:"0.2.5 DEV R50",backupType:settingsOnly?"settings":"full",devicePreferences:{tickEnabled,autoReturnSeconds},generatedAt:Date.now(),
             currentState:settingsOnly?newMatch():state,draft:settingsOnly?null:preparedMatch,savedLocations,savedMethods,preferences:settingsOnly?{...preferences,rodSetup:emptyRodSetup()}:preferences,...stores});
         const content=JSON.stringify(backup);
         const raw=new Blob([content],{type:"application/json"});
@@ -2384,3 +2384,39 @@ if ("serviceWorker" in navigator) {
             console.log("Offline setup pending.", error);
         });
 }
+
+let diaryMatches=[];
+function diaryText(parent,tag,value,cls){const el=document.createElement(tag);el.textContent=value;if(cls)el.className=cls;parent.appendChild(el);return el;}
+function renderMatchDiary(){
+ const list=$("match-diary-list"),venue=$("match-diary-venue").value;
+ list.replaceChildren();
+ const matches=diaryMatches.filter(m=>!venue||locationKey(m.matchSetup?.venue||"")===venue);
+ $("match-diary-status").textContent=matches.length+" matches · Latest first";
+ for(const m of matches){
+  const p=m.matchSetup||{},r=m.results||{},card=document.createElement("article");list.appendChild(card);
+  diaryText(card,"p",new Date(m.startTime).toLocaleDateString("en-GB",{day:"numeric",month:"long",year:"numeric"}));
+  diaryText(card,"h3",p.venue||"Unknown venue");
+  diaryText(card,"p",[p.lake,p.peg!=null&&p.peg!==""?"Peg "+p.peg:"",p.type].filter(Boolean).join(" · "));
+  diaryText(card,"p",r.status==="confirmed"?formatWeight(r.ownOz/16):"Weight not confirmed","diary-weight");
+  diaryText(card,"p",r.position?"Position: "+r.position:"Position not recorded");
+ }
+}
+async function openMatchDiary(){
+ const dialog=$("match-diary-dialog"),select=$("match-diary-venue");
+ if(storageBusy||dialog.open)return;
+ $("match-diary-list").replaceChildren();$("match-diary-status").textContent="Loading…";select.replaceChildren(new Option("All",""));dialog.showModal();
+ try{
+  if(!fishingDB)await openFishingDB();
+  const all=await getAllMatchesFromDB(),unique=new Map();
+  for(const m of [...all,state])if(m&&validTime(m.startTime)&&validTime(m.endTime)&&m.endTime>=m.startTime&&["competition","practice"].includes(m.matchSetup?.type)){
+   const old=unique.get(m.startTime);if(!old||old.results?.status!=="confirmed"||m.results?.status==="confirmed")unique.set(m.startTime,m);
+  }
+  diaryMatches=[...unique.values()].sort((a,b)=>b.startTime-a.startTime);
+  const venues=new Map();for(const m of diaryMatches){const v=m.matchSetup?.venue;if(v)venues.set(locationKey(v),v);}
+  for(const [key,name] of [...venues].sort((a,b)=>a[1].localeCompare(b[1])))select.add(new Option(name,key));
+  renderMatchDiary();
+ }catch(e){$("match-diary-status").textContent="Unable to read match history: "+e.message;}
+}
+$("match-diary-button").addEventListener("click",openMatchDiary);
+$("match-diary-venue").addEventListener("change",renderMatchDiary);
+$("match-diary-close").addEventListener("click",()=>$("match-diary-dialog").close());
