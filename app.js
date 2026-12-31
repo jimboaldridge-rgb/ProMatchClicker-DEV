@@ -1610,7 +1610,7 @@ function matchZipParts(files){
  for(const [name,content] of Object.entries(files)){const n=enc.encode(name),d=enc.encode(content),sum=crc(d),l=header(30),c=header(46);l.u32(0,0x04034b50);l.u16(4,20);l.u16(6,0x800);l.u16(12,33);l.u32(14,sum);l.u32(18,d.length);l.u32(22,d.length);l.u16(26,n.length);c.u32(0,0x02014b50);c.u16(4,20);c.u16(6,20);c.u16(8,0x800);c.u16(14,33);c.u32(16,sum);c.u32(20,d.length);c.u32(24,d.length);c.u16(28,n.length);c.u32(42,offset);parts.push(l.b,n,d);central.push(c.b,n);offset+=30+n.length+d.length;centralSize+=46+n.length;}
  const e=header(22),count=Object.keys(files).length;e.u32(0,0x06054b50);e.u16(8,count);e.u16(10,count);e.u32(12,centralSize);e.u32(16,offset);return [...parts,...central,e.b];
 }
-function exportMatchBundle(match = state){if(storageBusy||matchActive()||resultsPending(match)||match.startTime===null||match.endTime===null)return;try{const csv=exportCSV(false,true,match),weather=wxExport([match],true);if(typeof csv!=="string"||typeof weather!=="string")throw Error("Export data unavailable");const blob=new Blob(matchZipParts({"Match.csv":csv,"Weather.csv":weather,"Match_Data.json":JSON.stringify(match,null,2),"README.txt":"ProMatchClicker DEV R52 match analysis export. Times are UTC ISO timestamps or Unix milliseconds in JSON. Catch weights are estimates unless confirmed. Weather forecasts are not measured observations. Missing weather values are blank. External Elitech logs and audio transcripts are not included. This is not a full app backup."}),{type:"application/zip"});const url=URL.createObjectURL(blob),link=document.createElement("a");link.href=url;link.download="ProMatchClicker_DEV_Match_"+new Date(match.startTime).toISOString().replace(/[:.]/g,"-")+".zip";document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}catch(e){alert("Match export failed: "+e.message);}}
+function exportMatchBundle(match = state){if(storageBusy||matchActive()||resultsPending(match)||match.startTime===null||match.endTime===null)return;try{const csv=exportCSV(false,true,match),weather=wxExport([match],true);if(typeof csv!=="string"||typeof weather!=="string")throw Error("Export data unavailable");const blob=new Blob(matchZipParts({"Match.csv":csv,"Weather.csv":weather,"Match_Data.json":JSON.stringify(match,null,2),"README.txt":"ProMatchClicker DEV R53 match analysis export. Times are UTC ISO timestamps or Unix milliseconds in JSON. Catch weights are estimates unless confirmed. Weather forecasts are not measured observations. Missing weather values are blank. External Elitech logs and audio transcripts are not included. This is not a full app backup."}),{type:"application/zip"});const url=URL.createObjectURL(blob),link=document.createElement("a");link.href=url;link.download="ProMatchClicker_DEV_Match_"+new Date(match.startTime).toISOString().replace(/[:.]/g,"-")+".zip";document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}catch(e){alert("Match export failed: "+e.message);}}
 function exportCSV(emergency = false, returnText = false, match = state) {
     emergency = emergency === true;
     if (storageBusy || (resultsPending()||matchActive()) && !(emergency && localSaveFailed)) return;
@@ -2155,7 +2155,7 @@ async function createFullBackup(settingsOnly=false) {
         if(!fishingDB)await openFishingDB();
         const stores=settingsOnly?{matches:[],settings:[],exportQueue:[]}:await readBackupStores();
         if(!settingsOnly&&state.endTime!==null){const snapshot=archiveState(state),i=stores.matches.findIndex(m=>m.matchId===snapshot.matchId);if(i>=0&&resultsPending(stores.matches[i])&&snapshot.results?.status==="confirmed"){const {results:oldResults,...oldData}=stores.matches[i],{results:newResults,...newData}=snapshot;if(sameArchive(oldData,newData))stores.matches[i]=snapshot;}}
-        const backup=validateBackup({format:"ProMatchClickerBackup",version:1,appVersion:"0.2.5 DEV R52",backupType:settingsOnly?"settings":"full",devicePreferences:{tickEnabled,autoReturnSeconds},generatedAt:Date.now(),
+        const backup=validateBackup({format:"ProMatchClickerBackup",version:1,appVersion:"0.2.5 DEV R53",backupType:settingsOnly?"settings":"full",devicePreferences:{tickEnabled,autoReturnSeconds},generatedAt:Date.now(),
             currentState:settingsOnly?newMatch():state,draft:settingsOnly?null:preparedMatch,savedLocations,savedMethods,preferences:settingsOnly?{...preferences,rodSetup:emptyRodSetup()}:preferences,...stores});
         const content=JSON.stringify(backup);
         const raw=new Blob([content],{type:"application/json"});
@@ -2416,6 +2416,7 @@ function renderMatchDiary(){
   const direction=w?.windDirection??forecast?.[4];
   const weatherRows=[["Forecast model",w?.model??(forecast?m.weather?.model:null)??"Not recorded"],["Forecast pressure",val(w?.forecastPressure??forecast?.[2]," hPa")],["Forecast air temperature",val(w?.forecastAir??forecast?.[1]," °C")],["Estimated water temperature",val(w?.forecastWater??forecast?.[10]," °C")],["Forecast wind direction",Number.isFinite(direction)?wxCompass(direction)+" ("+direction+"°)":"Not recorded"],["Forecast wind speed",val(w?.wind??forecast?.[3]," mph")],["Actual starting air temperature",val(m.matchSetup?.airTempC??manual.air," °C")],["Actual starting water temperature",val(m.matchSetup?.waterTempC??manual.water," °C")],["Actual starting pressure",val(manual.pressure," hPa")],["Starting FFI",w?.ffiScore??w?.ffiBand??"Not recorded"],["Starting FDI",w?.fdi??"Not recorded"]];
   for(const [label,value] of weatherRows)diaryText(details,"p",label+": "+value);
+  diaryPerformanceChart(details,m);
   const button=diaryText(details,"button","Export this match");button.type="button";button.disabled=matchActive()||resultsPending()||r.status!=="confirmed";button.addEventListener("click",()=>exportMatchBundle(m));
  }
 }
@@ -2438,3 +2439,45 @@ async function openMatchDiary(){
 $("match-diary-button").addEventListener("click",openMatchDiary);
 $("match-diary-venue").addEventListener("change",renderMatchDiary);
 $("match-diary-close").addEventListener("click",()=>$("match-diary-dialog").close());
+
+function diaryChartData(m){
+ const start=m.startTime,end=m.endTime,H=3600000,n=Math.max(1,Math.ceil((end-start)/H)),counts=Array(n).fill(0);
+ for(const f of [...m.carp,...m.silver])if(f.time>=start&&f.time<=end)counts[Math.min(n-1,Math.floor((f.time-start)/H))]++;
+ const events=matchEvents(m),model=events.find(e=>e.type==="Starting_Tactics")?.weather?.model??m.weather?.model;
+ const layers=[{name:"Water temperature",unit:"°C",color:"#38bdf8",index:10,key:"water"},{name:"Air temperature",unit:"°C",color:"#fb923c",index:1,key:"air"},{name:"Pressure",unit:"hPa",color:"#c084fc",index:2,key:"pressure"},{name:"Wind speed",unit:"mph",color:"#eab308",index:3,key:null}];
+ for(const l of layers){
+  l.forecast=[];l.actual=[];
+  for(let t=start;t<=end;t+=H){const row=wxRow(wxLatest(m.weather,model,t)?.m,t);l.forecast.push({t,v:row?.[l.index]});}
+  if((end-start)%H){const row=wxRow(wxLatest(m.weather,model,end)?.m,end);l.forecast.push({t:end,v:row?.[l.index]});}
+  if(l.key){const seen=new Map(),add=(t,v)=>{if(Number.isFinite(t)&&t>=start&&t<=end&&Number.isFinite(v))seen.set(t,v);};
+   const initial=l.key==="air"?m.matchSetup?.airTempC:l.key==="water"?m.matchSetup?.waterTempC:null;add(start,initial);
+   for(const r of m.weather?.manual??[])add(r[l.key+"At"]??r.at,r[l.key]);
+   l.actual=[...seen].sort((a,b)=>a[0]-b[0]).map(([t,v])=>({t,v}));
+  }
+ }
+ return {start,end,H,counts,layers};
+}
+function diaryPerformanceChart(parent,m){
+ const section=document.createElement("section");section.className="diary-chart";parent.appendChild(section);diaryText(section,"h3","Match performance & weather");
+ const d=diaryChartData(m),enabled=[true,true,true,true,true],controls=document.createElement("div");section.appendChild(controls);controls.className="diary-chart-controls";
+ const names=["Fish caught per hour",...d.layers.map(l=>l.name)],colors=["#41966a",...d.layers.map(l=>l.color)],checks=[];
+ const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");svg.setAttribute("viewBox","0 0 360 250");svg.setAttribute("role","img");svg.setAttribute("aria-label","Hourly catches and saved weather");section.appendChild(svg);
+ const readout=diaryText(section,"p","Tap a bar or point for its value.");readout.setAttribute("aria-live","polite");
+ const scales=diaryText(section,"p","");diaryText(section,"p","Dashed = forecast / estimated; solid = recorded. Independent scales; gaps mean no data. Partial final hour shows actual catch count.");
+ function draw(){
+  svg.replaceChildren();const ns="http://www.w3.org/2000/svg",left=32,right=348,top=20,bottom=210,span=Math.max(1,d.end-d.start),x=t=>left+(t-d.start)/span*(right-left);
+  const node=(tag,attrs,txt)=>{const e=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));if(txt!=null)e.textContent=txt;svg.appendChild(e);return e;};
+  const label=(x,y,t,extra={})=>node("text",{x,y,fill:"currentColor","font-size":10,...extra},t);
+  const interactive=(e,txt)=>{e.setAttribute("tabindex","0");e.setAttribute("aria-label",txt);e.addEventListener("click",()=>readout.textContent=txt);e.addEventListener("keydown",ev=>{if(ev.key==="Enter"||ev.key===" "){ev.preventDefault();readout.textContent=txt;}});};
+  const time=t=>new Date(t).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"});
+  const max=Math.max(1,...d.counts);for(let i=0;i<=4;i++){const y=bottom-i*(bottom-top)/4;node("line",{x1:left,x2:right,y1:y,y2:y,stroke:"currentColor",opacity:.15});if(enabled[0])label(left-4,y+3,Number((max*i/4).toFixed(1)),{"text-anchor":"end"});}
+  d.counts.forEach((v,i)=>{const a=d.start+i*d.H,b=Math.min(d.end,a+d.H),mid=(x(a)+x(b))/2,w=Math.max(1,(x(b)-x(a))*.7),height=v/max*(bottom-top);if(enabled[0]){const bar=node("rect",{x:mid-w/2,y:bottom-height,width:w,height:Math.max(1,height),fill:colors[0],opacity:.65,rx:2});interactive(bar,time(a)+"–"+time(b)+": "+v+" fish");label(mid,bottom-height-4,v,{"text-anchor":"middle"});}if(i%Math.max(1,Math.ceil(d.counts.length/6))===0)label(mid,228,time(a),{"text-anchor":"middle"});});
+  const ranges=[];
+  d.layers.forEach((l,i)=>{if(!enabled[i+1])return;const values=[...l.forecast,...l.actual].map(p=>p.v).filter(Number.isFinite);if(!values.length){ranges.push(l.name+": no data");return;}let lo=Math.min(...values),hi=Math.max(...values);if(lo===hi){lo-=.5;hi+=.5;}const y=v=>bottom-(v-lo)/(hi-lo)*(bottom-top);ranges.push(l.name+": "+lo.toFixed(1)+"–"+hi.toFixed(1)+" "+l.unit);
+   for(const [points,forecast] of [[l.forecast,true],[l.actual,false]]){let prev=null;for(const p of points){if(!Number.isFinite(p.v)){prev=null;continue;}if(prev)node("line",{x1:x(prev.t),y1:y(prev.v),x2:x(p.t),y2:y(p.v),stroke:l.color,"stroke-width":2,...(forecast?{"stroke-dasharray":"5 4"}:{})});const dot=node("circle",{cx:x(p.t),cy:y(p.v),r:4,fill:l.color,stroke:forecast?"#17212b":l.color,"stroke-width":1});interactive(dot,time(p.t)+" · "+l.name+": "+p.v+" "+l.unit+" ("+(forecast?"forecast / estimated":"recorded")+")");prev=p;}}
+  });scales.textContent=ranges.join(" | ");
+ }
+ names.forEach((name,i)=>{const label=document.createElement("label"),check=document.createElement("input");check.type="checkbox";check.checked=true;checks.push(check);label.appendChild(check);const sw=document.createElement("span");sw.style.color=colors[i];sw.textContent="● "+name;label.appendChild(sw);controls.appendChild(label);check.addEventListener("change",()=>{enabled[i]=check.checked;draw();});});
+ for(const [name,value] of [["Show all",true],["Hide all",false]]){const b=diaryText(controls,"button",name);b.type="button";b.addEventListener("click",()=>{checks.forEach((c,i)=>{c.checked=value;enabled[i]=value;});draw();});}
+ draw();
+}
