@@ -1610,7 +1610,7 @@ function matchZipParts(files){
  for(const [name,content] of Object.entries(files)){const n=enc.encode(name),d=enc.encode(content),sum=crc(d),l=header(30),c=header(46);l.u32(0,0x04034b50);l.u16(4,20);l.u16(6,0x800);l.u16(12,33);l.u32(14,sum);l.u32(18,d.length);l.u32(22,d.length);l.u16(26,n.length);c.u32(0,0x02014b50);c.u16(4,20);c.u16(6,20);c.u16(8,0x800);c.u16(14,33);c.u32(16,sum);c.u32(20,d.length);c.u32(24,d.length);c.u16(28,n.length);c.u32(42,offset);parts.push(l.b,n,d);central.push(c.b,n);offset+=30+n.length+d.length;centralSize+=46+n.length;}
  const e=header(22),count=Object.keys(files).length;e.u32(0,0x06054b50);e.u16(8,count);e.u16(10,count);e.u32(12,centralSize);e.u32(16,offset);return [...parts,...central,e.b];
 }
-function exportMatchBundle(match = state){if(storageBusy||matchActive()||resultsPending(match)||match.startTime===null||match.endTime===null)return;try{const csv=exportCSV(false,true,match),weather=wxExport([match],true);if(typeof csv!=="string"||typeof weather!=="string")throw Error("Export data unavailable");const blob=new Blob(matchZipParts({"Match.csv":csv,"Weather.csv":weather,"Match_Data.json":JSON.stringify(match,null,2),"README.txt":"ProMatchClicker DEV R57 match analysis export. Times are UTC ISO timestamps or Unix milliseconds in JSON. Catch weights are estimates unless confirmed. Weather forecasts are not measured observations. Missing weather values are blank. External Elitech logs and audio transcripts are not included. This is not a full app backup."}),{type:"application/zip"});const url=URL.createObjectURL(blob),link=document.createElement("a");link.href=url;link.download="ProMatchClicker_DEV_Match_"+new Date(match.startTime).toISOString().replace(/[:.]/g,"-")+".zip";document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}catch(e){alert("Match export failed: "+e.message);}}
+function exportMatchBundle(match = state){if(storageBusy||matchActive()||resultsPending(match)||match.startTime===null||match.endTime===null)return;try{const csv=exportCSV(false,true,match),weather=wxExport([match],true);if(typeof csv!=="string"||typeof weather!=="string")throw Error("Export data unavailable");const blob=new Blob(matchZipParts({"Match.csv":csv,"Weather.csv":weather,"Match_Data.json":JSON.stringify(match,null,2),"README.txt":"ProMatchClicker DEV R58 match analysis export. Times are UTC ISO timestamps or Unix milliseconds in JSON. Catch weights are estimates unless confirmed. Weather forecasts are not measured observations. Missing weather values are blank. External Elitech logs and audio transcripts are not included. This is not a full app backup."}),{type:"application/zip"});const url=URL.createObjectURL(blob),link=document.createElement("a");link.href=url;link.download="ProMatchClicker_DEV_Match_"+new Date(match.startTime).toISOString().replace(/[:.]/g,"-")+".zip";document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}catch(e){alert("Match export failed: "+e.message);}}
 function exportCSV(emergency = false, returnText = false, match = state) {
     emergency = emergency === true;
     if (storageBusy || (resultsPending()||matchActive()) && !(emergency && localSaveFailed)) return;
@@ -2155,7 +2155,7 @@ async function createFullBackup(settingsOnly=false) {
         if(!fishingDB)await openFishingDB();
         const stores=settingsOnly?{matches:[],settings:[],exportQueue:[]}:await readBackupStores();
         if(!settingsOnly&&state.endTime!==null){const snapshot=archiveState(state),i=stores.matches.findIndex(m=>m.matchId===snapshot.matchId);if(i>=0&&resultsPending(stores.matches[i])&&snapshot.results?.status==="confirmed"){const {results:oldResults,...oldData}=stores.matches[i],{results:newResults,...newData}=snapshot;if(sameArchive(oldData,newData))stores.matches[i]=snapshot;}}
-        const backup=validateBackup({format:"ProMatchClickerBackup",version:1,appVersion:"0.2.5 DEV R57",backupType:settingsOnly?"settings":"full",devicePreferences:{tickEnabled,autoReturnSeconds},generatedAt:Date.now(),
+        const backup=validateBackup({format:"ProMatchClickerBackup",version:1,appVersion:"0.2.5 DEV R58",backupType:settingsOnly?"settings":"full",devicePreferences:{tickEnabled,autoReturnSeconds},generatedAt:Date.now(),
             currentState:settingsOnly?newMatch():state,draft:settingsOnly?null:preparedMatch,savedLocations,savedMethods,preferences:settingsOnly?{...preferences,rodSetup:emptyRodSetup()}:preferences,...stores});
         const content=JSON.stringify(backup);
         const raw=new Blob([content],{type:"application/json"});
@@ -2522,3 +2522,27 @@ function diaryExportPDF(m,details){
  const url=URL.createObjectURL(new Blob([pdf],{type:"application/pdf"})),a=document.createElement("a");a.href=url;a.download="ProMatchClicker_Report_"+new Date(m.startTime).toISOString().slice(0,10)+".pdf";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
  }catch(e){alert("PDF export failed: "+e.message);}
 }
+
+// Independent fishing action anti-repeat protection (R58).
+(function(){
+ const ids=["add-carp","add-silver","lost-fish-button","missed-bite-button","recast-button","feeder-drag-button"], deadlines=new Map();
+ const enabled=document.getElementById("repeat-protection"), seconds=document.getElementById("repeat-seconds");
+ const read=(key,fallback)=>{try{return localStorage.getItem(key)??fallback;}catch(e){return fallback;}};
+ const write=(key,value)=>{try{localStorage.setItem(key,value);}catch(e){}};
+ enabled.value=read("pm-repeat-enabled","on")==="off"?"off":"on";
+ seconds.value=String(Math.max(1,Math.min(10,Math.round(Number(read("pm-repeat-seconds","2"))||2))));
+ const clear=()=>{deadlines.clear();ids.forEach(id=>document.getElementById(id).classList.remove("pm-repeat-locked"));};
+ enabled.addEventListener("change",()=>{write("pm-repeat-enabled",enabled.value);clear();});
+ seconds.addEventListener("change",()=>{write("pm-repeat-seconds",seconds.value);clear();});
+ ids.forEach(id=>{
+  const button=document.getElementById(id);
+  button.addEventListener("click",event=>{
+   if(enabled.value==="off"||button.disabled)return;
+   const now=performance.now();
+   if(now<(deadlines.get(id)??0)){event.preventDefault();event.stopImmediatePropagation();return;}
+   const delay=Number(seconds.value)*1000, deadline=now+delay;
+   deadlines.set(id,deadline);button.classList.add("pm-repeat-locked");
+   setTimeout(()=>{if(deadlines.get(id)===deadline){deadlines.delete(id);button.classList.remove("pm-repeat-locked");}},delay);
+  },true);
+ });
+})();

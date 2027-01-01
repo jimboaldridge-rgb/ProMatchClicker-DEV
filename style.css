@@ -742,3 +742,5 @@ label.prediction-row{display:grid;grid-template-columns:minmax(0,1fr) 65px 16px;
 .diary-chart{margin:12px 0;padding:8px;border:1px solid var(--border);border-radius:8px}.diary-chart svg{width:100%;height:auto;display:block}.diary-chart-controls{display:flex;flex-wrap:wrap;gap:8px}.diary-chart-controls label{display:flex;align-items:center;gap:5px;font-size:13px;min-height:36px}.diary-chart-controls input{width:20px;height:20px}.diary-chart-controls button{flex:1;min-height:44px}.diary-chart p{font-size:12px}
 
 .diary-chart .diary-chart-controls{display:grid;grid-template-columns:1fr;gap:2px;margin:6px 0}.diary-chart .diary-chart-controls label{display:flex;align-items:center;justify-content:flex-start;gap:6px;min-height:32px;height:auto;margin:0;padding:2px 0;line-height:1.2}.diary-chart .diary-chart-controls input[type="checkbox"]{flex:0 0 20px;width:20px;height:20px;min-height:0;margin:0;padding:0}.diary-chart .diary-chart-controls span{margin:0;padding:0}
+
+.pm-repeat-locked { opacity: 0.55 !important; }
